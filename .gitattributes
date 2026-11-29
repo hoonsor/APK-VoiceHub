@@ -1,3 +1,5 @@
 *.bat text eol=crlf
 gradlew text eol=lf
 *.jar binary
+*.sh text eol=lf
+app/src/lab/assets/kws/keywords.txt text eol=lf

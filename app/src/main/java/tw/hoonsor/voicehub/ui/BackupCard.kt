@@ -38,11 +38,23 @@ fun AutoBackupCard() {
     val status = remember(tick, on, busy) { AutoBackup.statusText(ctx) }
     var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> restoreUri = uri }
+    var folder by remember { mutableStateOf(AutoBackup.folderLabel(ctx, VoiceHubBackupSource())) }
+    var custom by remember { mutableStateOf(AutoBackup.customFolder(ctx) != null) }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree == null) return@rememberLauncherForActivityResult
+        runCatching { AutoBackup.setCustomFolder(ctx, tree) }
+            .onSuccess {
+                folder = AutoBackup.folderLabel(ctx, VoiceHubBackupSource())
+                custom = true
+                Toast.makeText(ctx, "之後備份到：$folder", Toast.LENGTH_LONG).show()
+            }
+            .onFailure { Toast.makeText(ctx, "無法使用這個資料夾：${it.message}", Toast.LENGTH_LONG).show() }
+    }
 
     Card {
         ToggleRow(
             "每天自動備份設定",
-            "存到手機的 ${AutoBackup.folder(VoiceHubBackupSource())}，用 Dropsync 同步到 Dropbox。內容沒變就不另存，只留最近 ${AutoBackup.KEEP} 份；API key 不備份。",
+            "存到 $folder，用 Dropsync 同步到 Dropbox。內容沒變就不另存，只留最近 ${AutoBackup.KEEP} 份；API key 不備份。",
             on,
         ) { on = it; AutoBackup.setEnabled(ctx, it) }
         Text(status, color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
@@ -57,6 +69,14 @@ fun AutoBackupCard() {
                 }
             }
             OutlineButton("從備份檔還原") { pick.launch(arrayOf("application/json", "application/octet-stream", "*/*")) }
+        }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlineButton("選擇備份資料夾") { pickFolder.launch(null) }
+            if (custom) OutlineButton("改回預設資料夾") {
+                AutoBackup.setCustomFolder(ctx, null)
+                folder = AutoBackup.folderLabel(ctx, VoiceHubBackupSource())
+                custom = false
+            }
         }
     }
 

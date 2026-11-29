@@ -1,6 +1,6 @@
 # PROJECT_STATUS — 語音總控（APK-VoiceHub）
 
-- 目前版本：v0.17.0（main 推送後由 CI 發佈 latest；使用說明書已在模擬器驗證）
+- 目前版本：v0.18.0（main 推送後由 CI 發佈 latest；使用說明書已在模擬器驗證）
 - 程式碼：`D:dev\APK-VoiceHub`；專案資料夾 `D:\01-Project\42-語音總控制APP`（CODE_LOCATION.txt 指過來）
 - 套件：`tw.hoonsor.voicehub`（LAB：`tw.hoonsor.voicehub.lab`）
 
@@ -30,6 +30,7 @@
 ## 版本歷程
 | 版本 | 日期 | commit | 變更 | 為什麼 |
 |---|---|---|---|---|
+| v0.18.0 | 2026-11-30 | （本次） | 設定頁的模型欄位：按「測試」成功後，從服務的 /models 拿清單，欄位下面多「從清單選（N 個）」下拉選單，語音轉文字只列 Whisper 類、主力與備援只列對話模型（拿掉語音、圖片、安全過濾等，ModelLists）；目前的模型不在清單時按鈕會提醒；欄位仍可手動輸入。自動備份可以自選資料夾：「選擇備份資料夾」用系統資料夾選擇器（保留永久寫入權限），寫入與只留 7 份都改走 SAF；「改回預設資料夾」回到 Documents/HoonsorBackup/<APP>/；換資料夾後下一次一定寫新的一份（AutoBackup 1.1.0：customFolder、setCustomFolder、folderLabel、treeLabel；沒選過的行為不變）（ModelListsTest 3 項） | 倬：備援模型 llama-3.3-70b-versatile 被 Groq 下架，希望測試成功後用下拉選；備份路徑想自己選 |
 | v0.17.0 | 2026-11-29 | （本次） | 新增「螢幕鎖定時」設定（音量鍵手勢與喚醒詞共用，LockLaunch）：亮螢幕、解鎖後對話（預設）／直接在鎖定畫面對話／不叫出；對話畫面依設定 setShowWhenLocked＋setTurnScreenOn，解鎖模式用 requestDismissKeyguard，熄屏叫出時系統會自動取消第一次要求，所以重試一次、再取消就等 USER_PRESENT（30 秒逾時）；畫面已開著又被叫出時重新判斷。LAB 喚醒詞：靈敏度改成低 0.30／中 0.20／高 0.12／最高 0.06；設定頁開著時診斷（每秒顯示麥克風音量、寬鬆門檻 0.03 偵測到而正式門檻沒觸發記「差一點」）。從備份還原後立刻重排每日提醒、重開音量鍵待命與喚醒詞（原本要再進設定才生效）（WakeRulesTest 新增 2 項） | 倬實測：「嘿，賈維斯」10 次只成功 2～3 次；關螢幕說喚醒詞、按音量鍵都沒反應（原設計鎖定不叫出）；問安裝 LAB 版要不要重設設定 |
 | v0.16.0 | 2026-11-29 | （本次） | 每日行程提醒改走鬧鐘音量（內建朗讀每句帶 STREAM_ALARM、雲端聲音 AudioTrack 用 USAGE_ALARM、音訊焦點 USAGE_ALARM），對話中的回覆照舊用媒體音量；LAB 版新增喚醒詞：sherpa-onnx 2.0.1 關鍵字偵測＋wenetspeech 3.3M 中文模型在手機本機跑（不錄音存檔、不連網），喚醒詞「嘿，賈維斯」／「賈維斯」、三段靈敏度、預設只在充電時聽、對話畫面開著與通話中暫停、螢幕鎖定不叫出、冷卻 3 秒、常駐通知可關閉、開機後發通知請倬打開一次（Android 14 起麥克風前台服務不能從背景啟動）；叫出畫面的通道抽成 AssistantLauncher 與音量鍵共用；引擎與模型約 30 MB 不進 Git，`tools/fetch-wakeword.sh` 下載並核對 SHA-256（CI 同步執行）；正式版不含引擎、Manifest 不變（WakeRulesTest 5 項） | 倬的鬧鐘音量一直開最大，媒體音量常常很小，早上播報聽不到；倬要像「OK Google」一樣說一句話就叫出，選方案 A（本機離線喚醒詞），先做 LAB 版 |
 | v0.15.1 | 2026-11-27 | （本次） | 分享 YouTube 時的說明改成「會在你的電腦下載影片來分析畫面與剪輯節奏」；說明書同步 | 倬改決定 D3：下載影片再分析、再標竿學習（101 號 DESIGN.md） |
@@ -106,6 +107,9 @@
 40. [ ] （LAB 版）停在 設定 › 喚醒詞，在平常使用手機的距離說「嘿，賈維斯」10 次 → 回報成功幾次、偵測紀錄有幾次「差一點」、說話時麥克風音量大約幾 dB
 41. [ ] （LAB 版）設定 › 自動備份 › 從備份檔還原，選 Documents/HoonsorBackup/VoiceHub/ 裡正式版的檔案 → 常用地點、每日行程提醒（行事曆、時間）都搬過來，提醒的下次時間立刻更新
 
+42. [ ] 設定 › Groq 按「測試」→ 「語音轉文字模型」「備援 AI 模型」下面出現「從清單選」；備援模型從清單選一個、按儲存、再測試 → 顯示成功
+43. [ ] 設定 › 自動備份 › 選擇備份資料夾，選一個資料夾（例如 Dropsync 同步的資料夾）→ 卡片顯示新位置；按「立即備份」→ 那個資料夾出現 VoiceHub-日期.json；按「改回預設資料夾」→ 之後又寫回 Documents/HoonsorBackup/VoiceHub/
+
 ## 已知問題
 - 模擬器（API 37）已驗證：對話畫面、測試台、app_list、alarm_set（交給倬的鬧鐘 APP 成功新增 00:00）、離線模式開 YouTube、查單與派工連不上分支。模擬器不在 Tailscale 內，派工成功分支未在裝置上驗證（電腦端 `/api/health` 正常）
 - ACTION_SET_ALARM 的 SKIP_UI 是否被尊重取決於處理的時鐘 APP（倬的鬧鐘 APP 會開畫面）
@@ -119,7 +123,16 @@
 4. Claude Design 補版面方案比較，更新 DESIGN.md；修 lintLabDebug 的 startActivityAndCollapse 棄用警告
 5. 主動代理化：等倬決定 PRD 方向稿的 D1～D8（`D:\01-Project\42-語音總控制APP\docs\PRD-Duet化方向-v0.1.md`），先做 M0
 
+## ♻️ 可回收候選
+- [ ] 備份自選資料夾（SAF）｜app/src/main/java/tw/hoonsor/backup/AutoBackup.java｜android-auto-backup 1.1.0：customFolder／setCustomFolder／folderLabel／treeLabel，向下相容，其他 APP 也可能要
+
 ## 交接紀錄
+
+### 2026-11-30／電腦 A（v0.18.0 模型下拉選單、備份自選資料夾）
+- 完成：ModelField／ModelLists（測試成功後下拉選模型）；AutoBackup 1.1.0 自選資料夾（SAF）。模擬器驗證：選 Download/MyBackup → 立即備份 → 檔案寫入、卡片顯示「內部儲存空間/Download/MyBackup/」；v0.17.0 發版檢查 PASS（0 項）
+- 決定＋原因：清單只放記憶體、每次按測試才更新（模型會下架，存舊清單反而誤導）；欄位保留手動輸入（有些服務不支援 /models）；備份模組用可選擴充、預設不變（其他 APP 共用同一模組）
+- 未驗證：模型下拉選單的畫面（模擬器沒有 API key）→ 待實機驗證 42、43；AutoBackup 1.1.0 尚未回收進 hoonsor-kit（已記在可回收候選）
+- 注意：倬的 Groq 備援模型 llama-3.3-70b-versatile 已找不到，要用新的下拉選單換一個
 
 ### 2026-11-29／電腦 A（v0.17.0 鎖定時叫出、喚醒詞診斷）
 - 完成：LockLaunch 三種模式（音量鍵、喚醒詞共用）；LAB 喚醒詞四段靈敏度與診斷（音量、差一點）；還原後重排提醒與服務。模擬器驗證：設 PIN 後熄屏叫出 → 亮屏、解鎖後對話畫面「聆聽中」；診斷每秒更新音量；單元測試通過

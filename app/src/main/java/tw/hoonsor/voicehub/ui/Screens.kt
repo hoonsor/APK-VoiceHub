@@ -445,6 +445,9 @@ fun SettingsScreen() {
     var llmMsg by remember { mutableStateOf("" to (null as Boolean?)) }
     var groqMsg by remember { mutableStateOf("" to (null as Boolean?)) }
     var saved by remember { mutableStateOf("") }
+    // 按「測試」時從服務拿到的模型清單（只放記憶體，下次打開設定頁要再測一次）
+    var llmModels by remember { mutableStateOf(emptyList<String>()) }
+    var groqModels by remember { mutableStateOf(emptyList<String>()) }
 
     fun save() {
         s.llmBaseUrl = llmBase.ifBlank { Settings.DEFAULT_LLM_BASE }
@@ -474,7 +477,7 @@ fun SettingsScreen() {
             Field("API 網址（OpenAI 相容）", llmBase, { llmBase = it })
             PolicyNotice(llmBase)
             Spacer(Modifier.height(10.dp))
-            Field("模型 ID", llmModel, { llmModel = it })
+            ModelField("模型 ID", llmModel, { llmModel = it }, ModelLists.forChat(llmModels))
             Spacer(Modifier.height(10.dp))
             Field("API key", llmKey, { llmKey = it }, secret = true, placeholder = if (hasLlm) "已設定（留空不變）" else "尚未設定")
             Spacer(Modifier.height(10.dp))
@@ -482,7 +485,7 @@ fun SettingsScreen() {
                 OutlineButton("測試", icon = Glyph.Bolt) {
                     save()
                     llmMsg = "測試中…" to null
-                    scope.launch { llmMsg = testChat(s.llmBaseUrl, s.llmModel, s.llmKey) }
+                    scope.launch { llmMsg = testChat(s.llmBaseUrl, s.llmModel, s.llmKey) { llmModels = it } }
                 }
                 if (hasLlm) OutlineButton("清除 key") { s.llmKey = null; hasLlm = false }
             }
@@ -494,11 +497,11 @@ fun SettingsScreen() {
             Field("API 網址", groqBase, { groqBase = it })
             PolicyNotice(groqBase)
             Spacer(Modifier.height(10.dp))
-            Field("語音轉文字模型", sttModel, { sttModel = it })
+            ModelField("語音轉文字模型", sttModel, { sttModel = it }, ModelLists.forStt(groqModels))
             var sttFixes by remember { mutableStateOf(s.sttFixes) }
             Field("聽錯對照表（每行一個「聽成=正確」）", sttFixes, { sttFixes = it; s.sttFixes = it }, minLines = 2, placeholder = "泰斯蓋爾=Tailscale\n搜得否=SoundFlow")
             Spacer(Modifier.height(10.dp))
-            Field("備援 AI 模型", fallbackModel, { fallbackModel = it })
+            ModelField("備援 AI 模型", fallbackModel, { fallbackModel = it }, ModelLists.forChat(groqModels))
             Spacer(Modifier.height(10.dp))
             Field("API key", groqKey, { groqKey = it }, secret = true, placeholder = if (hasGroq) "已設定（留空不變）" else "尚未設定")
             Spacer(Modifier.height(6.dp))
@@ -507,7 +510,7 @@ fun SettingsScreen() {
                 OutlineButton("測試", icon = Glyph.Bolt) {
                     save()
                     groqMsg = "測試中…" to null
-                    scope.launch { groqMsg = testGroq(s) }
+                    scope.launch { groqMsg = testGroq(s) { groqModels = it } }
                 }
                 if (hasGroq) OutlineButton("清除 key") { s.groqKey = null; hasGroq = false }
             }
@@ -830,15 +833,16 @@ private fun VoiceRow(label: String, detail: String, selected: Boolean, playing: 
     Spacer(Modifier.height(6.dp))
 }
 
-private suspend fun testChat(base: String, model: String, key: String?): Pair<String, Boolean> {
+private suspend fun testChat(base: String, model: String, key: String?, onModels: (List<String>) -> Unit): Pair<String, Boolean> {
     if (key.isNullOrBlank()) return "尚未設定 API key" to false
     return try {
         val models = runCatching { LlmClient.listModels(base, key) }.getOrNull()
+        models?.let(onModels)
         val modelNote = when {
             models == null -> "（此服務不支援列出模型）"
             models.isEmpty() -> ""
             model in models -> "（模型存在）"
-            else -> "（警告：模型清單裡沒有 $model，可能已下架）"
+            else -> "（警告：模型清單裡沒有 $model，可能已下架，請從清單選）"
         }
         val reply = LlmClient.chat(base, model, key, listOf(ChatMessage("user", "只回覆兩個字：正常")), maxTokens = 200)
         "成功：${reply.replace(Regex("<think>.*?</think>", RegexOption.DOT_MATCHES_ALL), "").trim().take(40)} $modelNote" to true
@@ -847,14 +851,15 @@ private suspend fun testChat(base: String, model: String, key: String?): Pair<St
     }
 }
 
-private suspend fun testGroq(s: Settings): Pair<String, Boolean> {
+private suspend fun testGroq(s: Settings, onModels: (List<String>) -> Unit): Pair<String, Boolean> {
     val key = s.groqKey
     if (key.isNullOrBlank()) return "尚未設定 API key" to false
     return try {
         val models = LlmClient.listModels(s.groqBaseUrl, key)
+        onModels(models)
         val problems = listOf(s.sttModel, s.fallbackModel).filter { it !in models }
         if (problems.isEmpty()) "成功：語音與備援模型都可用" to true
-        else "key 正常，但找不到模型：${problems.joinToString()}（可能已下架，請改模型 ID）" to false
+        else "key 正常，但找不到模型：${problems.joinToString()}（可能已下架，請按欄位下面的「從清單選」換一個，再按儲存）" to false
     } catch (e: AiException) {
         (e.message ?: "失敗") to false
     }

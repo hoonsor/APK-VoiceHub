@@ -14,6 +14,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 
 import java.io.File;
@@ -43,6 +44,10 @@ import java.util.concurrent.TimeUnit;
  *    同時登記 {@link BackupJobService}（見 README）。
  * 2. 設定頁放開關：{@link #setEnabled}、{@link #isEnabled}、{@link #lastSuccess}、{@link #lastError}、{@link #runNowAsync}。
  * 3. APP 啟動時呼叫 {@link #ensureScheduled}（開著才排，已排好不會重排）。
+ *
+ * 4.（選用，1.1.0）讓使用者自己選資料夾：設定頁用 ACTION_OPEN_DOCUMENT_TREE 選好後呼叫
+ *    {@link #setCustomFolder}（模組會保留永久寫入權限）；傳 null 改回預設的 Documents/HoonsorBackup/&lt;APP&gt;/。
+ *    顯示位置用 {@link #folderLabel}。沒選過的 APP 行為完全不變。
  *
  * 規則：內容和上一次完全一樣就不另存一份（不會讓 Dropbox 塞滿相同檔案）；每個 APP 只留最近 {@link #KEEP} 份。
  * 金鑰（API key、Keystore 加密的資料）不要放進備份：換手機後本來就解不開，也不該離開手機。
@@ -92,6 +97,46 @@ public final class AutoBackup {
     /** 上次失敗的原因；上次成功就回 null */
     public static String lastError(Context c) {
         return prefs(c).getString("lastError", null);
+    }
+
+    /** 使用者自選的資料夾（SAF 樹狀 Uri）；沒選過回 null，用預設的 Documents/HoonsorBackup/&lt;APP&gt;/ */
+    public static Uri customFolder(Context c) {
+        String u = prefs(c).getString("folderUri", null);
+        return u == null ? null : Uri.parse(u);
+    }
+
+    /**
+     * 改備份資料夾。tree 來自 ACTION_OPEN_DOCUMENT_TREE；null＝改回預設。
+     * 換資料夾後下一次備份一定寫一份新的（不因內容沒變就略過），新資料夾才會有檔案。
+     */
+    public static void setCustomFolder(Context c, Uri tree) {
+        ContentResolver cr = c.getContentResolver();
+        Uri old = customFolder(c);
+        int rw = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        if (tree != null) cr.takePersistableUriPermission(tree, rw);
+        if (old != null && !old.equals(tree)) {
+            try { cr.releasePersistableUriPermission(old, rw); } catch (Exception ignored) { }
+        }
+        SharedPreferences.Editor e = prefs(c).edit().remove("lastHash").remove("lastFile");
+        if (tree == null) e.remove("folderUri"); else e.putString("folderUri", tree.toString());
+        e.apply();
+    }
+
+    /** 設定頁顯示的位置：自選資料夾顯示「內部儲存空間/路徑/」，否則是預設資料夾 */
+    public static String folderLabel(Context c, Source s) {
+        Uri tree = customFolder(c);
+        return tree == null ? folder(s) : treeLabel(DocumentsContract.getTreeDocumentId(tree));
+    }
+
+    /** "primary:Dropbox/備份" → "內部儲存空間/Dropbox/備份/"（純邏輯，有測試） */
+    public static String treeLabel(String treeDocId) {
+        if (treeDocId == null) return "";
+        int i = treeDocId.indexOf(':');
+        String vol = i < 0 ? "" : treeDocId.substring(0, i);
+        String path = i < 0 ? treeDocId : treeDocId.substring(i + 1);
+        String root = vol.equals("primary") ? "內部儲存空間" : vol;
+        String out = path.isEmpty() ? root : (root.isEmpty() ? path : root + "/" + path);
+        return out.endsWith("/") ? out : out + "/";
     }
 
     /** 上次寫出的檔名（內容沒變時是沿用的那一份） */
@@ -172,8 +217,14 @@ public final class AutoBackup {
                 return null;
             }
             String name = fileName(s.appName(), s.extension(), new Date());
-            insert(app, s, name, tmp);
-            prune(app, s);
+            Uri tree = customFolder(app);
+            if (tree == null) {
+                insert(app, s, name, tmp);
+                prune(app, s);
+            } else {
+                insertTree(app, tree, s, name, tmp);
+                pruneTree(app, tree, s);
+            }
             p.edit().putLong("lastSuccess", System.currentTimeMillis()).putString("lastHash", hash)
                     .putString("lastFile", name).remove("lastError").apply();
             return null;
@@ -221,6 +272,55 @@ public final class AutoBackup {
         ContentValues done = new ContentValues();
         done.put(MediaStore.MediaColumns.IS_PENDING, 0);
         cr.update(uri, done, null, null);
+    }
+
+    private static Uri treeDir(Uri tree) {
+        return DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+    }
+
+    /** 寫到使用者自選的資料夾（SAF） */
+    private static void insertTree(Context c, Uri tree, Source s, String name, File tmp) throws Exception {
+        ContentResolver cr = c.getContentResolver();
+        Uri doc;
+        try {
+            doc = DocumentsContract.createDocument(cr, treeDir(tree), s.mimeType(), name);
+        } catch (SecurityException e) {
+            throw new IllegalStateException("沒有寫入「" + folderLabel(c, s) + "」的權限，請重新選資料夾或改回預設");
+        }
+        if (doc == null) throw new IllegalStateException("無法在「" + folderLabel(c, s) + "」建立檔案（資料夾被刪除或移動了？）");
+        try (OutputStream out = cr.openOutputStream(doc, "w"); InputStream in = new FileInputStream(tmp)) {
+            if (out == null) throw new IllegalStateException("無法寫入備份檔");
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        } catch (Exception e) {
+            try { DocumentsContract.deleteDocument(cr, doc); } catch (Exception ignored) { }
+            throw e;
+        }
+    }
+
+    /** 自選資料夾裡同樣只刪這個 APP 的舊備份（檔名符合格式才碰），保留最近 KEEP 份 */
+    private static void pruneTree(Context c, Uri tree, Source s) {
+        ContentResolver cr = c.getContentResolver();
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        List<String> names = new ArrayList<>();
+        List<String> ids = new ArrayList<>();
+        try (Cursor cur = cr.query(children, new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            if (cur == null) return;
+            while (cur.moveToNext()) {
+                ids.add(cur.getString(0));
+                names.add(cur.getString(1));
+            }
+        } catch (Exception ignored) {
+            return;
+        }
+        for (String old : toDelete(names, s.appName(), s.extension(), KEEP)) {
+            try {
+                DocumentsContract.deleteDocument(cr, DocumentsContract.buildDocumentUriUsingTree(tree, ids.get(names.indexOf(old))));
+            } catch (Exception ignored) {
+                // 刪不掉就留著，不影響這次備份
+            }
+        }
     }
 
     /** 只刪這個 APP 自己寫的、檔名符合格式的舊備份，保留最近 KEEP 份 */

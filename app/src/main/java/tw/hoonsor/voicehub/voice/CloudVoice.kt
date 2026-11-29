@@ -26,7 +26,8 @@ object CloudVoice {
     @Volatile private var stopped = false
 
     /** 播完才回來；回傳 true＝播出了聲音（或被 [stop] 打斷），false＝沒有收到聲音 */
-    suspend fun speak(baseUrl: String, key: String, model: String, voiceId: String, text: String, rate: Float): Boolean =
+    /** [alarm]＝true 時用鬧鐘音量播放（每日行程播報） */
+    suspend fun speak(baseUrl: String, key: String, model: String, voiceId: String, text: String, rate: Float, alarm: Boolean = false): Boolean =
         withContext(Dispatchers.IO) {
             val body = JSONObject()
                 .put("model", model)
@@ -46,7 +47,7 @@ object CloudVoice {
             }
             var played = false
             stopped = false
-            val t = newTrack()
+            val t = newTrack(alarm)
             track = t
             this@CloudVoice.conn = conn
             try {
@@ -94,12 +95,12 @@ object CloudVoice {
         runCatching { conn?.disconnect() }
     }
 
-    private fun newTrack(): AudioTrack {
+    private fun newTrack(alarm: Boolean): AudioTrack {
         val min = AudioTrack.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         return AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setUsage(if (alarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_ASSISTANT)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build(),
             )

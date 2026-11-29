@@ -1,6 +1,8 @@
 package tw.hoonsor.voicehub.voice
 
 import android.content.Context
+import android.media.AudioManager
+import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -63,11 +65,11 @@ class Speaker(context: Context) {
     fun cloudAvailable(): Boolean = Graph.settings.cloudVoice && Graph.settings.minimaxKey != null
 
     /** 用 MiniMax 唸；成功回 true，失敗（沒網路、額度用完）回 false 讓呼叫端改用內建 */
-    suspend fun speakCloud(text: String, rate: Float, voiceId: String = Graph.settings.cloudVoiceId): Boolean {
+    suspend fun speakCloud(text: String, rate: Float, voiceId: String = Graph.settings.cloudVoiceId, alarm: Boolean = false): Boolean {
         val s = Graph.settings
         val key = s.minimaxKey ?: return false
         return try {
-            CloudVoice.speak(s.llmBaseUrl, key, s.cloudVoiceModel, voiceId, text, rate)
+            CloudVoice.speak(s.llmBaseUrl, key, s.cloudVoiceModel, voiceId, text, rate, alarm)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -88,12 +90,13 @@ class Speaker(context: Context) {
 
     /** 唸完才回來；引擎 3 秒內沒準備好就跳過（不讓對話卡住） */
     /** [allowCloud]＝false 時只用手機內建聲音（行事曆這類不該送出手機的內容） */
-    suspend fun speak(text: String, rate: Float, allowCloud: Boolean = true, waitMs: Long = 3_000) {
+    /** [alarm]＝true 時走鬧鐘音量（每日行程播報：倬的媒體音量常常很小，鬧鐘音量一直開最大） */
+    suspend fun speak(text: String, rate: Float, allowCloud: Boolean = true, waitMs: Long = 3_000, alarm: Boolean = false) {
         if (text.isBlank()) return
-        if (allowCloud && cloudAvailable() && speakCloud(text, rate)) return
+        if (allowCloud && cloudAvailable() && speakCloud(text, rate, alarm = alarm)) return
         if (!awaitReady(waitMs)) return
         val t = tts ?: return
-        speakWith(t, text, rate)
+        speakWith(t, text, rate, alarm)
     }
 
     fun shutdown() = tts?.shutdown()
@@ -130,7 +133,7 @@ class Speaker(context: Context) {
         }
     }
 
-    private suspend fun speakWith(t: TextToSpeech, text: String, rate: Float): Unit = suspendCancellableCoroutine { cont ->
+    private suspend fun speakWith(t: TextToSpeech, text: String, rate: Float, alarm: Boolean = false): Unit = suspendCancellableCoroutine { cont ->
         val id = "u" + System.nanoTime()
         t.setSpeechRate(rate)
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -140,7 +143,9 @@ class Speaker(context: Context) {
             override fun onError(utteranceId: String?) { if (utteranceId == id && cont.isActive) cont.resume(Unit) }
             override fun onStop(utteranceId: String?, interrupted: Boolean) { if (utteranceId == id && cont.isActive) cont.resume(Unit) }
         })
-        if (t.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS && cont.isActive) cont.resume(Unit)
+        // 只對這一句指定音量類別，不呼叫 setAudioAttributes（那會改到之後每一句）
+        val params = if (alarm) Bundle().apply { putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM) } else null
+        if (t.speak(text, TextToSpeech.QUEUE_FLUSH, params, id) != TextToSpeech.SUCCESS && cont.isActive) cont.resume(Unit)
         cont.invokeOnCancellation { t.stop() }
     }
 

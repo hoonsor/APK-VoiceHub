@@ -10,3 +10,8 @@ _trash/
 *.jks
 *.keystore
 *.p12
+
+# LAB 版喚醒詞引擎與模型（tools/fetch-wakeword.sh 下載，不進 Git）
+app/libs-lab/
+app/src/lab/assets/kws/*.onnx
+app/src/lab/assets/kws/tokens.txt

@@ -562,6 +562,11 @@ fun SettingsScreen() {
         SectionTitle("音量鍵叫出（藍牙耳機也可以）")
         VolumeGestureCard()
 
+        if (tw.hoonsor.voicehub.wake.WakeFeature.available) {
+            SectionTitle("喚醒詞（LAB 試用）")
+            WakeWordCard()
+        }
+
         SectionTitle("每日行程提醒")
         DailyBriefCard()
 
@@ -624,9 +629,10 @@ private fun VolumeGestureCard() {
         }
         Text("用藍牙耳機請選「慢」，並且每一下間隔約 1 秒、不要按太快：OPPO 會把耳機的音量變化延遲送到，按太快時中間幾下會被合併。", color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
         Text(
-            "「加、減、加」最不容易誤觸，按完音量會自動調回原本的值。音量已經最大時按「加」不會有變化，請先調小一格再按；「連按 3 下」在平常快速調音量時也會觸發。手機側邊的音量鍵也有效；螢幕鎖定時不會叫出。",
+            "「加、減、加」最不容易誤觸，按完音量會自動調回原本的值。音量已經最大時按「加」不會有變化，請先調小一格再按；「連按 3 下」在平常快速調音量時也會觸發。手機側邊的音量鍵也有效；螢幕鎖定時照下面的設定。",
             color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp),
         )
+        LockLaunchRow()
         if (on) {
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {

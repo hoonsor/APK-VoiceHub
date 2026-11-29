@@ -74,6 +74,12 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        // 麥克風前台服務只能在畫面開著時啟動（Android 14 起），開機後在這裡恢復喚醒詞（只有 LAB 版有）
+        tw.hoonsor.voicehub.wake.WakeFeature.sync(this)
+    }
 }
 
 @Composable

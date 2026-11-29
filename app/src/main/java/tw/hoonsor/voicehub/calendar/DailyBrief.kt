@@ -182,11 +182,12 @@ class DailyBriefService : Service() {
         // 通話中不唸，只留通知
         if (audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION) return
         val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .build()
         audio.requestAudioFocus(focus)
         try {
-            Graph.speaker.speak(spoken, s.speechRate, allowCloud = s.briefCloudVoice, waitMs = 10_000)
+            // 走鬧鐘音量：媒體音量常常調小，鬧鐘音量通常開最大（倬 2026-11-29）
+            Graph.speaker.speak(spoken, s.speechRate, allowCloud = s.briefCloudVoice, waitMs = 10_000, alarm = true)
         } finally {
             audio.abandonAudioFocusRequest(focus)
         }

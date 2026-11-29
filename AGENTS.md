@@ -56,7 +56,7 @@ docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直�
 ### 一句話的處理流程（Orchestrator）
 1. 有待確認動作 → 是／否判斷
 2. **派工**：`DispatchTrigger` 本機判斷觸發詞 → 原話直送，不經 AI；查單（「第 N 號單進度」）也直達
-3. AI 規劃：主力 MiniMax → 備援 Groq → 離線句型（`OfflineParser`）。模型只輸出 `{"say","calls":[{target,action,params}]}`
+3. AI 規劃：主力 MiniMax → 備援 Groq → 離線句型（`OfflineParser`）。在這之前，手勢精靈的方格句型（`GridPhrase`）與常用簡單指令（`FastPath`）直接執行、不問 AI；方格句型只在手機上有開放 grid_* 動作的 APP 時才走，正式版與 LAB 版都裝時用正式版。模型只輸出 `{"say","calls":[{target,action,params}]}`
 4. 依序執行 calls；`NEEDS_CONFIRMATION` 先問、`NEEDS_UI` 開畫面、`AMBIGUOUS` 請倬選、失敗就停
 5. 全部成功且是簡單動作 → 直接用各動作 summary 回覆（省一次 AI 呼叫）；有失敗或要解讀查詢資料 → 再給 AI 一輪
 6. 有跳到其他 APP（`data.leavesApp`）→ 唸完後自動收起對話視窗

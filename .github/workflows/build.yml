@@ -15,12 +15,17 @@ permissions:
 
 jobs:
   # 使用說明書必須收錄所有 APK-* repo 開放的 APP 與動作（tools/manual_coverage_check.py）
+  # 私有 repo 要用倬建立的唯讀 fine-grained PAT（Secret MANUAL_CHECK_TOKEN，建立步驟見 docs/AGENT_PROTOCOL.md 第 6 節）；
+  # 沒設 Secret 時退回只比對公開 repo 並警告。github.token 只能存取本 repo，讀不到其他私有 repo
   manual:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
       - name: Manual coverage
         env:
+          MANUAL_CHECK_TOKEN: ${{ secrets.MANUAL_CHECK_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 tools/manual_coverage_check.py --github hoonsor
 

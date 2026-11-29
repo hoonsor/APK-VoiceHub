@@ -83,7 +83,24 @@
 - 每個 APP 的 CI 執行 `python3 tools/agent_compat_check.py --git-baseline docs/agent-manifest.json`，與最近一個 `v*` tag 的 manifest 比對；有破壞性變更時編譯失敗
 - 真的必須破壞（協定升版）時，commit 訊息加 `BREAKING-AGENT-API`，只警告不擋。**這種情況才要在語音總控的 PROJECT_STATUS.md 待辦加一筆**
 - JVM 測試：`docs/agent-manifest.json` 與 describe 完全相同
-- **說明書收錄檢查**：語音總控的 CI 每天執行 `tools/manual_coverage_check.py --github hoonsor`，讀所有 `APK-*` repo 的 `docs/agent-manifest.json`，有沒收錄的 APP／動作（或說明書標了已刪除的動作）就失敗，GitHub 會寄信通知。語音總控 APP 內的說明書也會在最後自動列出「說明書尚未收錄」的動作
+- **說明書收錄檢查**：語音總控的 CI 每天執行 `tools/manual_coverage_check.py --github hoonsor`，讀所有 `APK-*` repo（**含私有**）的 `docs/agent-manifest.json`，有沒收錄的 APP／動作（或說明書標了已刪除的動作）就失敗，GitHub 會寄信通知。語音總控 APP 內的說明書也會在最後自動列出「說明書尚未收錄」的動作
+  - 私有 repo 要靠 Secret `MANUAL_CHECK_TOKEN`（下面的唯讀 token）。Actions 內建的 `github.token` 只能存取語音總控自己，讀不到其他私有 repo
+  - 沒設 Secret：退回只比對公開 repo，log 出現 `::warning::`，CI 仍照常跑。**設了 Secret 但 token 失效或權限不足：直接失敗**（避免私有 repo 被默默跳過）
+  - 每次執行的 log 會印「範圍：…（含私有；有 manifest 的私有 repo N 個）」與「比對 N 份 manifest：…」，可看出私有 repo 有沒有被讀到
+  - 本機（用倬自己的 gh 登入，token 只放在這個視窗的環境變數）：`$env:GH_TOKEN = (gh auth token); python tools/manual_coverage_check.py --github hoonsor; Remove-Item Env:GH_TOKEN`
+
+### 說明書收錄檢查的 token（倬自己建立，AI 不產生也不碰 token 值）
+1. GitHub 右上頭像 → **Settings** → 左下 **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**
+2. Token name：`voicehub-manual-check`；Description：`語音總控說明書收錄檢查，唯讀`；Resource owner：`hoonsor`
+3. Expiration：選 1 年（或 GitHub 允許的最長期限），把到期日記進行事曆。到期後每日檢查會失敗並寄信，照這一節重做即可
+4. Repository access：**All repositories**。之後新增的私有 `APK-*` 會自動被檢查；若改選 Only select repositories，每新增一個私有 APP 都要回來把它加進去，**沒加的 repo 會被默默略過、不會報錯**
+5. Permissions → Repository permissions：**Contents：Read-only**（**Metadata：Read-only** 會自動帶上）；其他全部 No access，Account permissions 也全部不給
+6. **Generate token**，複製 token（只顯示這一次，不要貼到任何對話、文件或 commit）
+7. 存成 Secret，兩種方式擇一：
+   - 網頁：hoonsor/APK-VoiceHub → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**，Name 填 `MANUAL_CHECK_TOKEN`，Secret 貼上 → **Add secret**
+   - 命令列（會提示貼上，不留在指令歷史）：`gh secret set MANUAL_CHECK_TOKEN --repo hoonsor/APK-VoiceHub`
+8. 驗證：Actions → **Build APK** → **Run workflow**（main）。`manual` job 的 log 要出現「含私有」，且沒有 `::warning::`
+9. 停用或回滾：刪掉 Secret 就退回只比對公開 repo；token 外洩時到 Fine-grained tokens 頁面按 **Revoke**
 
 ## 7. 什麼時候要更新語音總控
 **程式**（其餘情況都不用改程式）：
@@ -98,5 +115,6 @@
 4. 「可用／規劃中」狀態由 APP 在手機上即時偵測，**不用**為了 APP 實作完成而改說明書
 
 ## 8. 變更紀錄
+- 2026-11-30：說明書收錄檢查改成也比對私有 `APK-*` repo（`user/repos?affiliation=owner`＋contents API＋唯讀 Secret `MANUAL_CHECK_TOKEN`）；沒有 token 時退回只比對公開 repo 並警告。起因：GestureBox 合併時發現每日檢查看不到私有 repo；協定本身不變（仍是 api 1）
 - 2026-10-18：新增「使用說明書必須收錄每個 APP 與動作」規則（第 2 節第 9 步、第 6、7 節）與每日收錄檢查；協定本身不變（仍是 api 1）
 - 2026-10-17 api 1／SDK 1：初版；加入 deprecated、相容規則、撰寫指南、相容檢查工具

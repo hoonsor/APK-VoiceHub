@@ -18,9 +18,10 @@ enum class WakePreset(val label: String, val tokens: String, val note: String) {
 
 /** 靈敏度：數字是模型的觸發門檻，越低越容易觸發（也越容易誤觸） */
 enum class WakeSensitivity(val label: String, val threshold: Float) {
-    LOW("低（不容易誤觸）", 0.35f),
-    MEDIUM("中", 0.25f),
-    HIGH("高（容易叫醒）", 0.15f),
+    LOW("低（不容易誤觸）", 0.30f),
+    MEDIUM("中", 0.20f),
+    HIGH("高", 0.12f),
+    MAX("最高（很容易叫醒）", 0.06f),
     ;
 
     companion object {
@@ -44,6 +45,32 @@ object WakeRules {
      */
     fun shouldListen(enabled: Boolean, chargingOnly: Boolean, charging: Boolean, assistantOpen: Boolean, inCall: Boolean): Boolean =
         enabled && !assistantOpen && !inCall && (!chargingOnly || charging)
+
+    /**
+     * 診斷用的寬鬆門檻：用這個門檻偵測到、正式門檻卻沒觸發，就算「差一點」。
+     * 差一點的次數多，代表調高靈敏度有用；很少，代表是收音（距離、噪音）的問題。
+     */
+    const val LOOSE_THRESHOLD = 0.03f
+
+    /** 寬鬆偵測後這段時間內正式門檻也觸發，就不算差一點 */
+    const val NEAR_MISS_WINDOW_MS = 1_500L
+
+    /** 0.1 秒聲音的音量（dBFS，0 是最大聲，-90 是無聲） */
+    fun levelDb(samples: FloatArray, n: Int): Double {
+        if (n <= 0) return -90.0
+        var sum = 0.0
+        for (i in 0 until n) sum += samples[i] * samples[i]
+        val rms = kotlin.math.sqrt(sum / n)
+        return if (rms < 3e-5) -90.0 else 20 * kotlin.math.log10(rms)
+    }
+
+    /** 給倬看的音量說明：說話時要到 -35 dB 以上，引擎才聽得清楚 */
+    fun levelWord(db: Double): String = when {
+        db > -20 -> "很大聲"
+        db > -35 -> "清楚"
+        db > -50 -> "偏小（離手機近一點）"
+        else -> "幾乎沒聲音"
+    }
 
     /** [tokens] 全部在模型的 token 表裡才能用；回傳缺少的 token */
     fun missingTokens(p: WakePreset, modelTokens: Set<String>): List<String> =

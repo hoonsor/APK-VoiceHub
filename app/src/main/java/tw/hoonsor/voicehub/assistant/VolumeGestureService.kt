@@ -1,7 +1,6 @@
 package tw.hoonsor.voicehub.assistant
 
 import android.accessibilityservice.AccessibilityService
-import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -103,8 +102,8 @@ class VolumeGestureCore(private val ctx: Context, private val source: String) {
             VolumeGestureService.log("[$source] $what")
             return
         }
-        if (ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
-            VolumeGestureService.log("[$source] $what：按法正確，但螢幕鎖定中，不叫出")
+        if (!LockLaunch.allowed(ctx)) {
+            VolumeGestureService.log("[$source] $what：按法正確，但螢幕鎖定中，不叫出（設定可改）")
             return
         }
         ignoreUntil = SystemClock.elapsedRealtime() + 1000

@@ -27,6 +27,15 @@ object WakeFeature {
     /** 一行狀態：聆聽中、暫停（沒充電／對話中）、錯誤原因 */
     val status: StateFlow<String> = statusFlow.asStateFlow()
 
+    private val diagFlow = MutableStateFlow("")
+    /** 診斷（設定頁開著時才算）：麥克風音量、差一點觸發的次數 */
+    val diag: StateFlow<String> = diagFlow.asStateFlow()
+
+    /** 設定頁的喚醒詞卡片看得到時為 true：聆聽迴圈多跑一個寬鬆門檻的偵測、回報音量 */
+    @Volatile var diagnose = false
+
+    internal fun setDiag(s: String) { diagFlow.value = s }
+
     @Volatile internal var assistantOpen = false
 
     internal fun setStatus(s: String) { statusFlow.value = s }

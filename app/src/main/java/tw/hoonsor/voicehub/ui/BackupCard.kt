@@ -71,6 +71,10 @@ fun AutoBackupCard() {
                     val msg = runCatching {
                         ctx.contentResolver.openInputStream(uri)!!.use { SettingsBackup.import(ctx, it) }
                     }.fold({ "已還原 $it 項設定" }, { "還原失敗：${it.message}" })
+                    // 還原後依新設定重排每日提醒、重開音量鍵待命與喚醒詞（原本要到設定頁再點一次才會生效）
+                    runCatching { tw.hoonsor.voicehub.calendar.DailyBrief.sync(ctx) }
+                    runCatching { tw.hoonsor.voicehub.assistant.VolumeGestureService.sync(ctx) }
+                    runCatching { tw.hoonsor.voicehub.wake.WakeFeature.sync(ctx) }
                     Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
                     (ctx as? Activity)?.recreate() // 畫面上的欄位重新讀設定，避免按「儲存」又蓋回舊值
                 }) { Text("還原") }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import tw.hoonsor.voicehub.Graph
+import tw.hoonsor.voicehub.assistant.LockLaunch
 import tw.hoonsor.voicehub.ui.theme.C
 import tw.hoonsor.voicehub.wake.WakeFeature
 import tw.hoonsor.voicehub.wake.WakePreset
@@ -39,6 +41,12 @@ internal fun WakeWordCard() {
     var sensitivity by remember { mutableStateOf(WakeSensitivity.of(s.wakeSensitivity).name) }
     val status by WakeFeature.status.collectAsStateWithLifecycle()
     val log by WakeFeature.log.collectAsStateWithLifecycle()
+    val diag by WakeFeature.diag.collectAsStateWithLifecycle()
+    // 卡片看得到時才做診斷（多一個寬鬆偵測、回報音量），離開設定頁就停，不多耗電
+    DisposableEffect(Unit) {
+        WakeFeature.diagnose = true
+        onDispose { WakeFeature.diagnose = false }
+    }
 
     fun apply() {
         // 換喚醒詞、門檻要重開聆聽：先關再依設定開
@@ -84,9 +92,10 @@ internal fun WakeWordCard() {
             apply()
         }
         Text(
-            "常常叫不醒就調高，常常自己跳出來就調低。螢幕鎖定時不會叫出。手機重新開機後，要打開語音總控一次才會開始聽。",
+            "常常叫不醒就調高，常常自己跳出來就調低。停在這一頁時下面會顯示麥克風音量，偵測紀錄也會多記「差一點」：差一點很多就調高靈敏度；音量常常偏小就離手機近一點。手機重新開機後，要打開語音總控一次才會開始聽。",
             color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp),
         )
+        LockLaunchRow()
         if (on) {
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -94,6 +103,7 @@ internal fun WakeWordCard() {
                 Spacer(Modifier.size(8.dp))
                 Text(status, color = C.text, style = MaterialTheme.typography.bodyMedium)
             }
+            if (diag.isNotEmpty()) Text(diag, color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
             Text("偵測紀錄（用來看誤觸多不多）", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
             if (log.isEmpty()) {
                 Text("還沒有偵測到喚醒詞", color = C.muted, style = MaterialTheme.typography.bodyMedium)
@@ -102,4 +112,16 @@ internal fun WakeWordCard() {
             }
         }
     }
+}
+
+/** 螢幕鎖定時要不要叫出（音量鍵手勢、喚醒詞共用一個設定，兩張卡片都放，改一邊兩邊都生效） */
+@Composable
+internal fun LockLaunchRow() {
+    var mode by remember { mutableStateOf(LockLaunch.current().name) }
+    Text("螢幕鎖定時", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
+    ChipRow(LockLaunch.entries.map { it.name to it.label }, mode) {
+        mode = it
+        Graph.settings.lockLaunch = it
+    }
+    Text(LockLaunch.of(mode).note, color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
 }

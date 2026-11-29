@@ -41,4 +41,24 @@ class WakeRulesTest {
         val f = java.io.File("src/lab/assets/kws/keywords.txt").takeIf { it.exists() } ?: java.io.File("app/src/lab/assets/kws/keywords.txt")
         assertEquals(WakeRules.keywordsFile(), f.readText(Charsets.UTF_8))
     }
+
+    @Test
+    fun sensitivityStepsAreOrderedAndLooseIsBelowAll() {
+        val t = WakeSensitivity.entries.map { it.threshold }
+        assertEquals(t.sortedDescending(), t)
+        assertTrue(WakeRules.LOOSE_THRESHOLD < WakeSensitivity.MAX.threshold)
+        // 舊設定存的名稱照樣讀得到
+        assertEquals(WakeSensitivity.HIGH, WakeSensitivity.of("HIGH"))
+    }
+
+    @Test
+    fun levelDbAndWord() {
+        assertEquals(-90.0, WakeRules.levelDb(FloatArray(10), 10), 0.01)
+        assertEquals(0.0, WakeRules.levelDb(FloatArray(10) { 1f }, 10), 0.01)
+        val quiet = WakeRules.levelDb(FloatArray(1600) { 0.001f }, 1600) // 約 -60 dB
+        assertEquals(-60.0, quiet, 0.5)
+        assertEquals("幾乎沒聲音", WakeRules.levelWord(quiet))
+        assertEquals("清楚", WakeRules.levelWord(-30.0))
+        assertEquals(-90.0, WakeRules.levelDb(FloatArray(0), 0), 0.01)
+    }
 }

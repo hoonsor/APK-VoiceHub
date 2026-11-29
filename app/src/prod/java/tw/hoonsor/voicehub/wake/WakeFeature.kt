@@ -9,6 +9,8 @@ object WakeFeature {
     const val available = false
     val log: StateFlow<List<String>> = MutableStateFlow(emptyList())
     val status: StateFlow<String> = MutableStateFlow("")
+    val diag: StateFlow<String> = MutableStateFlow("")
+    var diagnose = false
     fun sync(ctx: Context) {}
     fun assistantOpened() {}
     fun assistantClosed(ctx: Context) {}

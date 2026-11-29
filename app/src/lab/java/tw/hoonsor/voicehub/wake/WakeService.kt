@@ -2,7 +2,6 @@ package tw.hoonsor.voicehub.wake
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -150,8 +149,12 @@ class WakeService : Service() {
     /** 門檻改了要重建引擎（門檻是建立時的設定） */
     private fun loadSpotter(threshold: Float): KeywordSpotter {
         spotter?.let { if (loadedThreshold == threshold) return it; it.release() }
+        return KeywordSpotter(assets, spotterConfig(threshold)).also { spotter = it; loadedThreshold = threshold }
+    }
+
+    private fun spotterConfig(threshold: Float): KeywordSpotterConfig {
         val dir = "kws"
-        val config = KeywordSpotterConfig(
+        return KeywordSpotterConfig(
             featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
             modelConfig = OnlineModelConfig(
                 transducer = OnlineTransducerModelConfig(
@@ -166,7 +169,6 @@ class WakeService : Service() {
             keywordsFile = "$dir/keywords.txt",
             keywordsThreshold = threshold,
         )
-        return KeywordSpotter(assets, config).also { spotter = it; loadedThreshold = threshold }
     }
 
     @SuppressLint("MissingPermission")
@@ -188,20 +190,57 @@ class WakeService : Service() {
         val stream: OnlineStream = kws.createStream(WakeRules.keywordLine(preset))
         val buf = ShortArray(SAMPLE_RATE / 10) // 0.1 秒
         val samples = FloatArray(buf.size)
+        // 診斷（設定頁開著時）：多一個寬鬆門檻的偵測，算「差一點」；每秒回報一次音量
+        var loose: KeywordSpotter? = null
+        var looseStream: OnlineStream? = null
+        var pendingLooseAt = 0L
+        var peakDb = -90.0
+        var chunks = 0
         try {
             rec.startRecording()
             while (running) {
                 val n = rec.read(buf, 0, buf.size)
                 if (n <= 0) continue
                 for (i in 0 until n) samples[i] = buf[i] / 32768f
-                stream.acceptWaveform(if (n == buf.size) samples else samples.copyOf(n), SAMPLE_RATE)
+                val chunk = if (n == buf.size) samples else samples.copyOf(n)
+                stream.acceptWaveform(chunk, SAMPLE_RATE)
+                var woke = false
                 while (kws.isReady(stream)) {
                     kws.decode(stream)
-                    val hit = kws.getResult(stream).keyword
-                    if (hit.isNotBlank()) {
+                    if (kws.getResult(stream).keyword.isNotBlank()) {
                         kws.reset(stream)
-                        onWake(preset)
+                        woke = true
                     }
+                }
+                if (WakeFeature.diagnose) {
+                    if (loose == null) runCatching {
+                        loose = KeywordSpotter(assets, spotterConfig(WakeRules.LOOSE_THRESHOLD))
+                        looseStream = loose!!.createStream(WakeRules.keywordLine(preset))
+                    }
+                    val ls = looseStream
+                    val lk = loose
+                    if (lk != null && ls != null) {
+                        ls.acceptWaveform(chunk, SAMPLE_RATE)
+                        while (lk.isReady(ls)) {
+                            lk.decode(ls)
+                            if (lk.getResult(ls).keyword.isNotBlank()) {
+                                lk.reset(ls)
+                                if (pendingLooseAt == 0L) pendingLooseAt = SystemClock.elapsedRealtime()
+                            }
+                        }
+                    }
+                    peakDb = maxOf(peakDb, WakeRules.levelDb(samples, n))
+                    if (++chunks % 10 == 0) {
+                        WakeFeature.setDiag("麥克風音量（最近 1 秒最大）：${peakDb.toInt()} dB，${WakeRules.levelWord(peakDb)}")
+                        peakDb = -90.0
+                    }
+                }
+                if (woke) {
+                    pendingLooseAt = 0L
+                    onWake(preset)
+                } else if (pendingLooseAt != 0L && SystemClock.elapsedRealtime() - pendingLooseAt > WakeRules.NEAR_MISS_WINDOW_MS) {
+                    pendingLooseAt = 0L
+                    WakeFeature.log("差一點：聽到很像「${preset.label}」的聲音，但目前的靈敏度不會叫出")
                 }
             }
         } catch (e: Exception) {
@@ -211,6 +250,9 @@ class WakeService : Service() {
             runCatching { rec.stop() }
             rec.release()
             stream.release()
+            looseStream?.release()
+            loose?.release()
+            WakeFeature.setDiag("")
         }
     }
 
@@ -218,8 +260,8 @@ class WakeService : Service() {
         val now = SystemClock.elapsedRealtime()
         if (now - lastWakeAt < WakeRules.COOLDOWN_MS) return
         lastWakeAt = now
-        if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
-            WakeFeature.log("聽到「${preset.label}」，但螢幕鎖定中，不叫出")
+        if (!tw.hoonsor.voicehub.assistant.LockLaunch.allowed(this)) {
+            WakeFeature.log("聽到「${preset.label}」，但螢幕鎖定中，不叫出（設定可改）")
             return
         }
         // 先讓出麥克風再開對話畫面（畫面 onResume 也會再呼叫一次 assistantOpened）

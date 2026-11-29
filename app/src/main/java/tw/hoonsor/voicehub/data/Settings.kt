@@ -119,6 +119,10 @@ class Settings(context: Context) {
     var wakePreset: String
         get() = p.getString("wakePreset", "HEY_JARVIS") ?: "HEY_JARVIS"
         set(v) = p.edit().putString("wakePreset", v).apply()
+    /** 螢幕鎖定時，音量鍵手勢與喚醒詞要不要叫出：OFF／UNLOCK（亮螢幕、先解鎖）／DIRECT（直接在鎖定畫面上對話） */
+    var lockLaunch: String
+        get() = p.getString("lockLaunch", "UNLOCK") ?: "UNLOCK"
+        set(v) = p.edit().putString("lockLaunch", v).apply()
     var wakeSensitivity: String
         get() = p.getString("wakeSensitivity", "MEDIUM") ?: "MEDIUM"
         set(v) = p.edit().putString("wakeSensitivity", v).apply()

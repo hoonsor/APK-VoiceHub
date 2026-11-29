@@ -50,8 +50,10 @@ docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直�
 - 內容只寫在 `docs/manual/MANUAL.md`；格式（章、節、`<!-- action: 套件:動作 -->` 標記、`- 「例句」→ 說明`）寫在該檔開頭的註解
 - 點例句會用 `AssistantActivity.EXTRA_DRAFT` 打開對話畫面並放進輸入框，**不會自動送出**（所以正式版也開放這個入口）
 - 狀態標籤即時偵測（ToolRegistry 的 describe 結果＋PackageManager），說明書文字裡不寫死「已完成」
-- 檢查：`ManualTest`（內建動作都要收錄）；`tools/manual_coverage_check.py`（所有 APK-* repo 的動作都要收錄，CI 每天跑）
+- 檢查：`ManualTest`（內建動作都要收錄）；`tools/manual_coverage_check.py`（所有 APK-* repo 的動作都要收錄，含私有 repo，CI 每天跑）
   - 本機：`python tools/manual_coverage_check.py --local D:\dev`
+  - 本機比對 GitHub（含私有）：`$env:GH_TOKEN = (gh auth token); python tools/manual_coverage_check.py --github hoonsor; Remove-Item Env:GH_TOKEN`
+  - CI 讀私有 repo 用 Secret `MANUAL_CHECK_TOKEN`（倬建立的唯讀 fine-grained PAT），步驟見 `docs/AGENT_PROTOCOL.md` 第 6 節
 
 ### 一句話的處理流程（Orchestrator）
 1. 有待確認動作 → 是／否判斷
@@ -86,6 +88,8 @@ docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直�
 - 測試派工不要對正式網站 POST；若真的送了，要到派工網站按「取消」
 - 不同簽章的 APP 宣告同名權限，Android 12+ 會安裝失敗；換簽章前先備份再卸載
 - 背景不能錄音：動作跳到別的 APP 後不要自動再聽
+- 說明書每日檢查以前用 `users/{owner}/repos`＋raw 網址，**只看得到公開 repo**，私有 APP（GestureBox、IdeaNote、HoonsorLauncher）漏寫說明書也不會失敗。現在靠 `MANUAL_CHECK_TOKEN` 讀私有 repo；log 出現 `::warning::…只比對公開 repo` 就代表 Secret 沒設，私有 APP 沒被檢查。Actions 的 `github.token` 讀不到其他私有 repo，不要拿它替代
+- fine-grained token 若選 Only select repositories，新增的私有 APP 沒加進去會被**默默略過**；建立時選 All repositories
 
 ## 倬的偏好
 繁體中文（台灣）、深色質感 UI、HSL 色票不用原色、手繪圖示、做不到要直說原因、每個設定有「測試」按鈕、

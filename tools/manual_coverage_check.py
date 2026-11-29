@@ -6,14 +6,17 @@
 
 用法：
   python tools/manual_coverage_check.py --github hoonsor
-      列出 GitHub 上 hoonsor 的所有 APK-* repo，讀各自預設分支的 docs/agent-manifest.json 比對
-      （CI 每天跑一次；有 GITHUB_TOKEN 環境變數時會帶上，避免 API 次數限制）
+      列出 GitHub 上 hoonsor 的所有 APK-* repo（含私有），讀各自預設分支的 docs/agent-manifest.json 比對
+      （CI 每天跑一次）。token 依序讀環境變數：
+        MANUAL_CHECK_TOKEN  專用的唯讀 fine-grained PAT（CI 的 Secret）。讀不到私有 repo 時直接失敗
+        GITHUB_TOKEN、GH_TOKEN  一般 token（本機可用 gh auth token）。不能列私有 repo 時退回只比對公開 repo並警告
+      沒有任何 token 時只比對公開 repo 並警告。
   python tools/manual_coverage_check.py --local D:\\dev
       讀本機資料夾底下各專案的 docs/agent-manifest.json（開發時用，不連網）
 
 一律也會檢查本 repo 的 docs/agent-manifest.json（內建動作，說明書裡的套件代號是 voicehub）。
 
-結束碼：0＝全部收錄；1＝有沒收錄的 APP 或動作、或標了已不存在的動作；2＝用法或檔案錯誤。
+結束碼：0＝全部收錄；1＝有沒收錄的 APP 或動作、或標了已不存在的動作；2＝用法、檔案或 token 錯誤。
 """
 from __future__ import annotations
 
@@ -22,11 +25,18 @@ import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 SELF = "voicehub"
 SELF_REPO = "APK-VoiceHub"
+API = "https://api.github.com"
+RAW = "https://raw.githubusercontent.com"
+MANIFEST_PATH = "docs/agent-manifest.json"
+DEDICATED_TOKEN = "MANUAL_CHECK_TOKEN"
+TOKEN_SETUP_HINT = "建立方式見 docs/AGENT_PROTOCOL.md 第 6 節「說明書收錄檢查的 token」"
 ROOT = Path(__file__).resolve().parent.parent
 MANUAL = ROOT / "docs" / "manual" / "MANUAL.md"
 SELF_MANIFEST = ROOT / "docs" / "agent-manifest.json"
@@ -82,11 +92,32 @@ def check(apps: set[str], actions: set[tuple[str, str]], manifests: dict[str, di
     return problems
 
 
-def _get(url: str) -> bytes | None:
+class SetupError(Exception):
+    """token 或權限設定有問題（結束碼 2）。"""
+
+
+# fetch(url, token, raw) -> 內容；404 回傳 None，其他 HTTP 錯誤丟 urllib.error.HTTPError
+Fetch = Callable[[str, "str | None", bool], "bytes | None"]
+Log = Callable[[str], None]
+
+
+def resolve_token(env: Mapping[str, str]) -> tuple[str | None, bool]:
+    """回傳（token, 是否為專用 token）。空字串視為沒設定（CI 沒設 Secret 時會是空字串）。"""
+    for name in (DEDICATED_TOKEN, "GITHUB_TOKEN", "GH_TOKEN"):
+        value = (env.get(name) or "").strip()
+        if value:
+            return value, name == DEDICATED_TOKEN
+    return None, False
+
+
+def http_get(url: str, token: str | None = None, raw: bool = False) -> bytes | None:
+    """token 只會送到 api.github.com，不會送到 raw.githubusercontent.com。"""
     req = urllib.request.Request(url, headers={"User-Agent": "voicehub-manual-check"})
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    if token and "api.github.com" in url:
-        req.add_header("Authorization", f"Bearer {token}")
+    if url.startswith(API + "/"):
+        req.add_header("Accept", "application/vnd.github.raw+json" if raw else "application/vnd.github+json")
+        req.add_header("X-GitHub-Api-Version", "2022-11-28")
+        if token:
+            req.add_header("Authorization", f"Bearer {token}")
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return r.read()
@@ -96,23 +127,74 @@ def _get(url: str) -> bytes | None:
         raise
 
 
-def github_manifests(owner: str) -> dict[str, dict]:
-    out: dict[str, dict] = {}
+def _paged(fetch: Fetch, url: str, token: str | None) -> Iterator[dict]:
+    sep = "&" if "?" in url else "?"
     page = 1
     while True:
-        data = _get(f"https://api.github.com/users/{owner}/repos?per_page=100&page={page}")
-        repos = json.loads(data or b"[]")
-        if not repos:
-            break
-        for repo in repos:
-            name = repo.get("name", "")
-            if not name.startswith("APK-") or name == SELF_REPO or repo.get("archived"):
-                continue
-            branch = repo.get("default_branch") or "main"
-            raw = _get(f"https://raw.githubusercontent.com/{owner}/{name}/{branch}/docs/agent-manifest.json")
-            if raw is not None:  # 沒有 manifest＝還沒規劃語音控制，不用收錄
-                out[f"{owner}/{name}"] = json.loads(raw.decode("utf-8"))
+        items = json.loads(fetch(f"{url}{sep}per_page=100&page={page}", token, False) or b"[]")
+        yield from items
+        if len(items) < 100:
+            return
         page += 1
+
+
+def list_repos(owner: str, token: str | None, dedicated: bool, fetch: Fetch, log: Log) -> tuple[list[dict], bool, str | None]:
+    """回傳（repo 清單, 是否含私有 repo, 之後讀 manifest 要用的 token）。
+
+    有 token 而且 token 的帳號就是 owner → user/repos?affiliation=owner（含私有）。
+    其他情況退回 users/{owner}/repos（只有公開）；專用 token 退回時直接失敗，避免私有 repo 被默默跳過。
+    """
+    if token:
+        try:
+            me = json.loads(fetch(f"{API}/user", token, False) or b"{}")
+            login = me.get("login") or ""
+            reason = None if login.lower() == owner.lower() else f"token 的帳號是 {login or '（不明）'}，不是 {owner}"
+        except urllib.error.HTTPError as e:
+            # 401＝token 無效或過期；403＝token 不能查帳號（例：Actions 的 github.token 只能存取本 repo）
+            reason = f"token {'無效或已過期' if e.code == 401 else '不能列出帳號的 repo'}（HTTP {e.code}）"
+            if e.code == 401:
+                token = None
+        if reason is None:
+            url = f"{API}/user/repos?affiliation=owner&visibility=all"
+            repos = [r for r in _paged(fetch, url, token) if ((r.get("owner") or {}).get("login") or "").lower() == owner.lower()]
+            return repos, True, token
+        if dedicated:
+            raise SetupError(f"{DEDICATED_TOKEN} 無法列出 {owner} 的私有 repo：{reason}。請重新產生 token 並更新 Secret，{TOKEN_SETUP_HINT}")
+        log(f"::warning::{reason}，這次只比對公開 repo（私有的 APK-* 不會被檢查）。{TOKEN_SETUP_HINT}")
+    else:
+        log(f"::warning::沒有 token，這次只比對公開 repo（私有的 APK-* 不會被檢查）。{TOKEN_SETUP_HINT}")
+    return list(_paged(fetch, f"{API}/users/{owner}/repos?type=owner", token)), False, token
+
+
+def github_manifests(owner: str, env: Mapping[str, str] | None = None, fetch: Fetch | None = None, log: Log = print) -> dict[str, dict]:
+    fetch = fetch or http_get
+    token, dedicated = resolve_token(os.environ if env is None else env)
+    repos, with_private, token = list_repos(owner, token, dedicated, fetch, log)
+    out: dict[str, dict] = {}
+    no_manifest: list[str] = []
+    private_count = 0
+    for repo in repos:
+        name = repo.get("name", "")
+        if not name.startswith("APK-") or name == SELF_REPO or repo.get("archived"):
+            continue
+        branch = repo.get("default_branch") or "main"
+        try:
+            if with_private:  # contents API 加 token，私有 repo 才讀得到
+                url = f"{API}/repos/{owner}/{name}/contents/{MANIFEST_PATH}?ref={urllib.parse.quote(branch, safe='')}"
+                data = fetch(url, token, True)
+            else:
+                data = fetch(f"{RAW}/{owner}/{name}/{urllib.parse.quote(branch)}/{MANIFEST_PATH}", None, False)
+        except urllib.error.HTTPError as e:
+            raise SetupError(f"讀不到 {owner}/{name} 的 {MANIFEST_PATH}（HTTP {e.code}）：token 需要這個 repo 的 Contents: read。{TOKEN_SETUP_HINT}") from e
+        if data is None:  # 沒有 manifest＝還沒規劃語音控制，不用收錄
+            no_manifest.append(name)
+            continue
+        out[f"{owner}/{name}"] = json.loads(data.decode("utf-8"))
+        private_count += bool(repo.get("private"))
+    scope = f"{owner} 的全部 repo（含私有；有 manifest 的私有 repo {private_count} 個）" if with_private else f"{owner} 的公開 repo"
+    log(f"範圍：{scope}")
+    if no_manifest:
+        log("沒有 manifest（不用收錄）：" + "、".join(sorted(no_manifest)))
     return out
 
 
@@ -133,6 +215,9 @@ def main(argv: list[str]) -> int:
         apps, actions = parse_manual(MANUAL.read_text(encoding="utf-8"))
         manifests = {SELF: json.loads(SELF_MANIFEST.read_text(encoding="utf-8"))}
         manifests.update(github_manifests(argv[1]) if argv[0] == "--github" else local_manifests(Path(argv[1])))
+    except SetupError as e:
+        print(f"::error::{e}")
+        return 2
     except (OSError, ValueError) as e:
         print(f"讀取失敗：{e}")
         return 2

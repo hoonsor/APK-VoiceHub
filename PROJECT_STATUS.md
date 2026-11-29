@@ -121,6 +121,14 @@
 
 ## 交接紀錄
 
+### 2026-11-30／電腦 A（說明書收錄檢查也比對私有 repo，分支 feat/manual-check-private-repos）
+- 完成：`tools/manual_coverage_check.py --github` 改用 `user/repos?affiliation=owner` 列出含私有的 repo、contents API 帶 token 讀 manifest；沒有 token 或 token 不能列私有 repo 時退回公開 repo並警告；專用 Secret `MANUAL_CHECK_TOKEN` 失效時直接失敗。CI `manual` job 改讀這個 Secret（沒設照舊跑）。新增 13 個測試（tools 共 29 個通過）。本機用 gh token 實跑：列出 12 份 manifest，含私有 GestureBox、HoonsorLauncher、IdeaNote（TapStrap 沒有 manifest）
+- 決定＋原因：設了專用 Secret 卻失效時讓 CI 失敗，而不是退回公開（退回就會回到「私有 APP 漏寫也不會被抓到」）；一般 token（Actions 的 github.token、本機 gh）退回並警告，讓沒設 Secret 時 CI 照舊能跑；公開模式仍讀 raw 網址、不帶 token，行為和改版前一樣
+- 放棄＋原因：用 GitHub App 取代 PAT（要多架一個 App、裝到每個 repo，只為唯讀檢查太重）；從 `docs/manual/MANUAL.md` 反推 repo 清單（新 APP 沒寫說明書時正好查不到）
+- 未完成：倬建立 Secret（步驟見 `docs/AGENT_PROTOCOL.md` 第 6 節）；fine-grained PAT 的實際權限還沒在 CI 驗證過（本機只用 gh OAuth token 驗證）
+- 注意：Secret 設好後，main 若還沒合併 `docs/manual-ideanote`（靈感筆記一章），每日檢查會失敗 18 項；該分支和 main 的 MANUAL.md 有衝突要先解
+- 下一步：倬確認後合併進 main → 建 Secret → 手動 Run workflow 確認 log 出現「含私有」
+
 ### 2026-11-29／電腦 A（v0.17.0 鎖定時叫出、喚醒詞診斷）
 - 完成：LockLaunch 三種模式（音量鍵、喚醒詞共用）；LAB 喚醒詞四段靈敏度與診斷（音量、差一點）；還原後重排提醒與服務。模擬器驗證：設 PIN 後熄屏叫出 → 亮屏、解鎖後對話畫面「聆聽中」；診斷每秒更新音量；單元測試通過
 - 決定＋原因：鎖定預設「亮螢幕、解鎖後對話」（倬要鎖定也能叫出，但不解鎖就能問行程、派工有隱私風險，另給「直接對話」選項讓倬自己選）；喚醒詞命中率先加診斷再調，不盲改：電腦端用合成語音＋噪音、小聲、語速變化測 24 組門檻／加權／多唸法，命中都在 85～97%、0 誤觸，差異不大，實機 2～3 成的原因要看「差一點」次數與麥克風音量判斷

@@ -562,6 +562,11 @@ fun SettingsScreen() {
         SectionTitle("音量鍵叫出（藍牙耳機也可以）")
         VolumeGestureCard()
 
+        if (tw.hoonsor.voicehub.wake.WakeFeature.available) {
+            SectionTitle("喚醒詞（LAB 試用）")
+            WakeWordCard()
+        }
+
         SectionTitle("每日行程提醒")
         DailyBriefCard()
 

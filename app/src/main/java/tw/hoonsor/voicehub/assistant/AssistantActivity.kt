@@ -76,6 +76,7 @@ class AssistantActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         lastResumedAt = android.os.SystemClock.elapsedRealtime()
+        tw.hoonsor.voicehub.wake.WakeFeature.assistantOpened()
     }
 
     companion object {
@@ -91,6 +92,9 @@ class AssistantActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         // 離開畫面就停止錄音，不在背景偷聽；朗讀與執行中的動作讓它做完（開別的 APP 時也要把結果唸完）
-        if (!isChangingConfigurations) vm.stopMic()
+        if (!isChangingConfigurations) {
+            vm.stopMic()
+            tw.hoonsor.voicehub.wake.WakeFeature.assistantClosed(this)
+        }
     }
 }

@@ -61,6 +61,10 @@ jobs:
             echo "::warning::沒有 SIGNING_KEYSTORE_B64，這次用 debug 簽章（不能覆蓋安裝正式簽章版）"
           fi
 
+      # LAB 版喚醒詞引擎（sherpa-onnx AAR＋中文模型，約 65 MB，不進 Git）：下載並核對 SHA-256
+      - name: Fetch wake word engine
+        run: bash tools/fetch-wakeword.sh
+
       - name: Unit tests and release APKs
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}

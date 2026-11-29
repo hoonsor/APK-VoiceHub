@@ -107,6 +107,21 @@ class Settings(context: Context) {
     var volumeA11yWasOn: Boolean
         get() = p.getBoolean("volumeA11yWasOn", false)
         set(v) = p.edit().putBoolean("volumeA11yWasOn", v).apply()
+
+    // ---- 喚醒詞（只有 LAB 版有引擎） ----
+    var wakeEnabled: Boolean
+        get() = p.getBoolean("wakeEnabled", false)
+        set(v) = p.edit().putBoolean("wakeEnabled", v).apply()
+    /** 預設只在充電時聽：麥克風一直開著會耗電 */
+    var wakeChargingOnly: Boolean
+        get() = p.getBoolean("wakeChargingOnly", true)
+        set(v) = p.edit().putBoolean("wakeChargingOnly", v).apply()
+    var wakePreset: String
+        get() = p.getString("wakePreset", "HEY_JARVIS") ?: "HEY_JARVIS"
+        set(v) = p.edit().putString("wakePreset", v).apply()
+    var wakeSensitivity: String
+        get() = p.getString("wakeSensitivity", "MEDIUM") ?: "MEDIUM"
+        set(v) = p.edit().putString("wakeSensitivity", v).apply()
     /** 回覆後自動再聽（連續對話） */
     var autoListen: Boolean
         get() = p.getBoolean("autoListen", false)

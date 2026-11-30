@@ -150,6 +150,9 @@ class Orchestrator(
             return runDirect(utterance, "map_navigate", JSONObject().put("destination", place), onEvent)
         }
 
+        // 手勢精靈的方格點擊（「開啟點擊功能」「點擊 5 之 9」）不問 AI：要快，AI 連不上時也要能用
+        gridCall(utterance)?.let { call -> return runFast(utterance, call, onEvent) }
+
         // 常用的簡單指令不問 AI（開 APP、音量、手電筒、計時、今天的鬧鐘…）
         fastCall(utterance)?.let { call -> return runFast(utterance, call, onEvent) }
 
@@ -258,6 +261,18 @@ class Orchestrator(
             return PlannedCall(registry.selfPackage, "app_open", JSONObject().put("name", entry.label))
         }
         return AlarmRouting.adjust(PlannedCall(registry.selfPackage, c.action, c.params), registry.catalogs.value, utterance)
+    }
+
+    /**
+     * 方格句型：手機上有開放 grid_* 動作的 APP（手勢精靈）才走這裡，沒有就照常交給 AI。
+     * 正式版與 LAB 版都裝時用正式版。
+     */
+    private fun gridCall(utterance: String): PlannedCall? {
+        val c = GridPhrase.match(utterance) ?: return null
+        val owner = registry.catalogs.value.filter { !it.builtin && it.action(c.action) != null }
+            .sortedBy { if (it.packageName.endsWith(".lab") || it.packageName.endsWith(".debug")) 1 else 0 }
+            .firstOrNull() ?: return null
+        return PlannedCall(owner.packageName, c.action, c.params)
     }
 
     private suspend fun runFast(utterance: String, call: PlannedCall, onEvent: (Event) -> Unit): Reply {

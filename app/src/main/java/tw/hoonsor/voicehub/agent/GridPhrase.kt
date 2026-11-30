@@ -31,6 +31,19 @@ object GridPhrase {
     /** 從 5 之 9 滑到 13 之 2／5 滑到 13 */
     private val swipe = Regex("^(?:幫我)?(?:從)?($N)(?:$OF($N))?(?:滑到|滑去|滑向|拖到|拉到)($N)(?:$OF($N))?$")
 
+    /**
+     * 做完要接著聽下一句、不收起對話視窗的動作：叫出方格（之後一定接著說要點哪一格）；
+     * 或 APP 在結果 data 放 expectsAnswer=true。失敗時照原本的規則（失敗本來就會再聽）。
+     */
+    fun waitsNext(action: String, ok: Boolean, data: JSONObject?): Boolean =
+        ok && (action == SHOW || data?.optBoolean("expectsAnswer") == true)
+
+    /**
+     * APP 會在 delayMs 後點畫面（grid_tap／grid_swipe／grid_repeat 的結果都帶 delayMs）：
+     * 對話視窗要馬上收起、不等唸完回覆，也不管「自動收起」設定，否則點到的是對話視窗本身。
+     */
+    fun closesNow(ok: Boolean, data: JSONObject?): Boolean = ok && data?.has("delayMs") == true
+
     fun match(raw: String): OfflineParser.Call? {
         val t = OfflineParser.normalize(raw)
         if (t.isEmpty() || t.length > 24) return null

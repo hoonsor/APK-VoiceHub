@@ -187,6 +187,11 @@ class AssistantViewModel : ViewModel() {
         }
         add { id -> Msg.Bot(id, reply.text) }
         _state.update { it.copy(confirming = reply.confirming) }
+        if (reply.closeNow) {
+            // 手勢精靈約 0.6 秒後就點：先收起，不唸回覆（被點的格子會閃一下當回饋）
+            _state.update { it.copy(mode = Mode.IDLE, closeRequested = true) }
+            return
+        }
 
         if (settings.ttsEnabled) {
             _state.update { it.copy(mode = Mode.SPEAKING) }

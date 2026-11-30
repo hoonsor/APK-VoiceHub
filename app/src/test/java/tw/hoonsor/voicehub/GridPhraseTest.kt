@@ -1,5 +1,6 @@
 package tw.hoonsor.voicehub
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -80,5 +81,33 @@ class GridPhraseTest {
         assertNull(GridPhrase.match("點擊 5 之 9 然後打開 LINE"))
         // 方格句型交給 GridPhrase，FastPath 原本會把「開啟點擊功能」當成開 APP
         assertEquals("app_open", FastPath.match("開啟點擊功能")?.action)
+    }
+
+    @Test fun showKeepsListeningTapCloses() {
+        // 倬實測（2026-11-30）：叫出方格後對話視窗就收起、不再聽，接著說的「點擊 23 之 1」沒被收到
+        val leaves = JSONObject().put("leavesApp", true)
+        assertTrue(GridPhrase.waitsNext("grid_show", true, leaves))
+        assertFalse(GridPhrase.waitsNext("grid_show", false, null))
+        assertFalse(GridPhrase.waitsNext("grid_tap", true, leaves))
+        assertFalse(GridPhrase.waitsNext("grid_swipe", true, leaves))
+        assertTrue(GridPhrase.waitsNext("other_action", true, JSONObject().put("expectsAnswer", true)))
+        assertFalse(GridPhrase.waitsNext("other_action", true, null))
+    }
+
+    @Test fun tapTwentyThreeOfOne() {
+        for (s in listOf("點擊 23 之 1", "點擊23之1。", "點擊二十三之一", "點擊 23 支 1", "點擊二十三隻一")) {
+            val p = GridPhrase.match(s)
+            assertEquals(s, "grid_tap", p?.action)
+            assertEquals(s, 23, p!!.params.getInt("block"))
+            assertEquals(s, 1, p.params.getInt("cell"))
+        }
+    }
+
+    @Test fun delayedTapClosesDialogFirst() {
+        // 倬實測（2026-11-30）＋模擬器：手勢精靈 0.6 秒後點，對話視窗卻等唸完才收，點到的是對話視窗
+        assertTrue(GridPhrase.closesNow(true, JSONObject().put("delayMs", 600).put("leavesApp", true)))
+        assertFalse(GridPhrase.closesNow(false, JSONObject().put("delayMs", 600)))
+        assertFalse(GridPhrase.closesNow(true, JSONObject().put("leavesApp", true)))
+        assertFalse(GridPhrase.closesNow(true, null))
     }
 }

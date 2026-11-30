@@ -49,6 +49,8 @@ class Orchestrator(
         val confirming: Boolean = false,
         /** 內容含個人資料（行事曆）：只用手機內建聲音唸、不記進給 AI 的對話紀錄 */
         val private: Boolean = false,
+        /** APP 稍後要點畫面（方格點擊、滑動）：對話視窗要立刻收起、不唸回覆，不然點到的是對話視窗 */
+        val closeNow: Boolean = false,
     )
 
     private data class Pending(val call: PlannedCall, val token: String, val utterance: String)
@@ -210,7 +212,7 @@ class Orchestrator(
                 }
                 onEvent(Event.ActionDone(titleOf(call), r))
                 results += call to r
-                if (r.data?.optBoolean("leavesApp") == true) leaves = true
+                if (r.data?.optBoolean("leavesApp") == true && !waitsNext(call, r)) leaves = true
                 when (r.errorCode) {
                     AgentApi.NEEDS_CONFIRMATION -> {
                         val token = r.errorData?.optString("confirmToken").orEmpty()
@@ -231,7 +233,7 @@ class Orchestrator(
                     c.action == "app_list"
             }
             if (!needsFollowUp) {
-                return remember(utterance, Reply(localSummary(results), leaves, expectsAnswer = results.any { !it.second.ok }, private = private))
+                return remember(utterance, Reply(localSummary(results), leaves, expectsAnswer = results.any { !it.second.ok || waitsNext(it.first, it.second) }, private = private, closeNow = results.any { GridPhrase.closesNow(it.second.ok, it.second.data) }))
             }
 
             onEvent(Event.PhaseChanged(Phase.THINKING))
@@ -267,12 +269,14 @@ class Orchestrator(
      * 方格句型：手機上有開放 grid_* 動作的 APP（手勢精靈）才走這裡，沒有就照常交給 AI。
      * 正式版與 LAB 版都裝時用正式版。
      */
-    private fun gridCall(utterance: String): PlannedCall? {
+    private suspend fun gridCall(utterance: String): PlannedCall? {
         val c = GridPhrase.match(utterance) ?: return null
-        val owner = registry.catalogs.value.filter { !it.builtin && it.action(c.action) != null }
+        fun owner() = registry.catalogs.value.filter { !it.builtin && it.action(c.action) != null }
             .sortedBy { if (it.packageName.endsWith(".lab") || it.packageName.endsWith(".debug")) 1 else 0 }
-            .firstOrNull() ?: return null
-        return PlannedCall(owner.packageName, c.action, c.params)
+            .firstOrNull()
+        // 剛叫出來時各 APP 的動作清單可能還沒載完（第一句就說方格會被當成開 APP），先重抓一次
+        val o = owner() ?: run { runCatching { registry.refresh() }; owner() } ?: return null
+        return PlannedCall(o.packageName, c.action, c.params)
     }
 
     private suspend fun runFast(utterance: String, call: PlannedCall, onEvent: (Event) -> Unit): Reply {
@@ -283,8 +287,16 @@ class Orchestrator(
         }
         onEvent(Event.ActionDone(titleOf(call), r))
         if (r.errorCode == AgentApi.NEEDS_UI) openUi(r)
-        return remember(utterance, Reply(localSummary(listOf(call to r)), r.data?.optBoolean("leavesApp") == true, expectsAnswer = !r.ok))
+        val next = waitsNext(call, r)
+        return remember(utterance, Reply(localSummary(listOf(call to r)), r.data?.optBoolean("leavesApp") == true && !next, expectsAnswer = !r.ok || next, closeNow = GridPhrase.closesNow(r.ok, r.data)))
     }
+
+    /**
+     * 做完要接著聽下一句的動作：叫出方格後使用者一定接著說「點擊 5 之 9」，
+     * 所以就算 APP 回 leavesApp 也不收起對話視窗（方格疊在最上層，看得到編號）。
+     * 其他 APP 也可以在結果的 data 放 expectsAnswer=true 要求接著聽（選用，舊版 APP 不受影響）。
+     */
+    private fun waitsNext(call: PlannedCall, r: AgentResult): Boolean = GridPhrase.waitsNext(call.action, r.ok, r.data)
 
     /** 不經 AI 直接執行一個內建動作，回覆就是動作的 summary（派工時＝伺服器的 message） */
     private suspend fun runDirect(utterance: String, action: String, params: JSONObject, onEvent: (Event) -> Unit): Reply {

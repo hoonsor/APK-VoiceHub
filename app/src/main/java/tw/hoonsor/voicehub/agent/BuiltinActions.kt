@@ -16,6 +16,9 @@ import android.provider.ContactsContract
 import android.provider.Settings
 import android.view.KeyEvent
 import org.json.JSONArray
+import tw.hoonsor.voicehub.assistant.AssistantLauncher
+import tw.hoonsor.voicehub.assistant.LockLaunch
+import tw.hoonsor.voicehub.assistant.VolumeGestureService
 import org.json.JSONObject
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -51,6 +54,7 @@ class BuiltinActions(private val context: Context) {
                 "calendar_event_add" -> calendarAdd(params)
                 "battery_status" -> battery()
                 "calendar_agenda" -> calendarAgenda(params.optInt("day", 0).coerceIn(0, 20))
+                "assistant_listen" -> assistantListen()
                 else -> AgentResult.fail(AgentApi.NOT_FOUND, "沒有這個動作：$action")
             }
         } catch (e: ActivityNotFoundException) {
@@ -343,6 +347,21 @@ class BuiltinActions(private val context: Context) {
         val events = tw.hoonsor.voicehub.calendar.CalendarReader.events(context, date, tw.hoonsor.voicehub.Graph.settings.briefExcluded)
         val b = tw.hoonsor.voicehub.calendar.CalendarBrief.compose(date, today, events)
         return AgentResult.ok(b.spoken, JSONObject().put("count", b.count))
+    }
+
+    /**
+     * 其他 APP（手指鍵盤手勢）叫出對話畫面：和音量鍵手勢、喚醒詞走同一條路（AssistantLauncher），
+     * 鎖定時同樣看「鎖定時叫出」設定；點亮螢幕與解鎖由 AssistantActivity 處理。結果記進偵測紀錄。
+     */
+    private fun assistantListen(): AgentResult {
+        val log = { msg: String -> VolumeGestureService.log("[其他 APP] $msg") }
+        if (!LockLaunch.allowed(context)) {
+            log("要求叫出語音總控，但螢幕鎖定中、設定為不叫出")
+            return AgentResult.fail(AgentApi.PERMISSION_DENIED, "螢幕鎖定中，「鎖定時叫出」設定為不叫出（語音總控 設定可改）")
+        }
+        val how = AssistantLauncher.launch(context, log)
+        log("叫出語音總控（$how）")
+        return AgentResult.ok("已叫出語音總控", JSONObject().put("channel", how))
     }
 
     private fun battery(): AgentResult {

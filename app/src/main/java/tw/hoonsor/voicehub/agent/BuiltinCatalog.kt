@@ -136,9 +136,16 @@ object BuiltinCatalog {
             obj("id" to int("派工單編號；要查全部未完成的單就不要給", 1)),
             listOf("第 12 號派工單進度如何", "12 號單做好了沒", "我的派工單有哪些"),
         ),
+        ActionSpec(
+            "assistant_listen", "叫出語音總控", "叫出語音總控的對話畫面並開始聽，跟音量鍵手勢、喚醒詞一樣。給手指鍵盤等其他 APP 綁定手勢用；螢幕關著或鎖定時依「鎖定時叫出」設定（不叫出／亮螢幕解鎖後對話／直接在鎖定畫面對話）。", Risk.REVERSIBLE,
+            obj(),
+            listOf("（手指鍵盤）點兩下叫出語音總控"),
+        ),
     )
 
     val DISPATCH_ACTIONS = setOf("dispatch_send", "dispatch_status")
+    /** 只給其他 APP 呼叫、不給 AI 看的動作（在對話裡「叫出語音總控」沒有意義） */
+    val EXTERNAL_ONLY = setOf("assistant_listen")
     /** 結果含個人資料：不給 AI 看、不記進對話紀錄、只用手機內建聲音唸 */
     val PRIVATE_ACTIONS = setOf("calendar_agenda")
 

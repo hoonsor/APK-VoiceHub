@@ -445,6 +445,18 @@
         }},
         "required": []
       }
+    },
+    {
+      "examples": ["（手指鍵盤）點兩下叫出語音總控"],
+      "name": "assistant_listen",
+      "description": "叫出語音總控的對話畫面並開始聽，跟音量鍵手勢、喚醒詞一樣。給手指鍵盤等其他 APP 綁定手勢用；螢幕關著或鎖定時依「鎖定時叫出」設定（不叫出／亮螢幕解鎖後對話／直接在鎖定畫面對話）。",
+      "risk": "reversible",
+      "title": "叫出語音總控",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
     }
   ]
 }

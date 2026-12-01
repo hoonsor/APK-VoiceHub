@@ -30,6 +30,7 @@
 | battery_status | read | — | 還剩多少電 | percent、charging | 已實作 |
 | dispatch_send | reversible | text（原話） | 派工，幫鬧鐘 APP 加貪睡上限 | ticketId、guess；連不上 queued、pending | 已實作 |
 | dispatch_status | read | id | 第 12 號派工單進度如何 | ticket | 已實作 |
+| assistant_listen | reversible | — | （手指鍵盤手勢）叫出語音總控 | channel；鎖定且設定不叫出時回 PERMISSION | 已實作（v0.20.0；只給其他 APP，AI 看不到） |
 | backup_export | read | — | 備份設定 | — | 規劃中 |
 | backup_import | destructive | — | 從備份還原 | — | 規劃中 |
 

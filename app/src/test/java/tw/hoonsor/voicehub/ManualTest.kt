@@ -39,7 +39,9 @@ class ManualTest {
     }
 
     @Test fun everyActionSectionHasExamples() {
-        val empty = doc.chapters.flatMap { c -> c.sections.filter { it.action != null && it.blocks.none { b -> b is Manual.Example } } }.map { it.title }
+        // 只給其他 APP 呼叫的動作（例如叫出語音總控）不能用說的觸發，不放例句按鈕
+        fun externalOnly(k: Manual.ActionKey?) = k != null && k.pkg == Manual.SELF && k.action in BuiltinCatalog.EXTERNAL_ONLY
+        val empty = doc.chapters.flatMap { c -> c.sections.filter { it.action != null && !externalOnly(it.action) && it.blocks.none { b -> b is Manual.Example } } }.map { it.title }
         assertTrue("這些動作節沒有任何例句：$empty", empty.isEmpty())
     }
 

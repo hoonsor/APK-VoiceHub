@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import tw.hoonsor.voicehub.agent.AgentCatalog
 import tw.hoonsor.voicehub.agent.AgentResult
+import tw.hoonsor.voicehub.agent.BuiltinCatalog
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -39,7 +40,7 @@ object Planner {
             ordered.forEach { c ->
                 append("### ").append(c.app).append("（target: ").append(c.packageName).append("）\n")
                 if (c.description.isNotBlank()) append(c.description).append('\n')
-                c.actions.filterNot { it.deprecated }.forEach { a ->
+                c.actions.filterNot { it.deprecated || (c.builtin && it.name in BuiltinCatalog.EXTERNAL_ONLY) }.forEach { a ->
                     append("- ").append(a.name).append(" [").append(a.risk.wire).append("] ").append(a.title)
                     if (a.description.isNotBlank()) append("：").append(a.description)
                     append("\n  params: ").append(compactSchema(a.params))

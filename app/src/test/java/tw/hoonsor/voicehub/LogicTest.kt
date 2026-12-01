@@ -164,6 +164,15 @@ class PlannerTest {
         assertTrue(prompt.contains("2026-10-17 09:00"))
     }
 
+    /** 叫出語音總控只給其他 APP（手指鍵盤）用：describe 有、AI 的動作清單沒有 */
+    @Test fun assistantListenExternalOnly() {
+        val catalog = BuiltinCatalog.catalog("tw.hoonsor.voicehub", "0")
+        assertTrue(catalog.toDescribeJson().toString().contains("assistant_listen"))
+        val prompt = Planner.systemPrompt(listOf(catalog), LocalDateTime.of(2026, 12, 1, 9, 0))
+        assertFalse(prompt.contains("assistant_listen"))
+        assertTrue(prompt.contains("battery_status"))
+    }
+
     @Test fun compactSchema() {
         val s = Planner.compactSchema(BuiltinCatalog.actions.first { it.name == "volume_set" }.params)
         assertTrue(s.contains("stream: media|ring|alarm|notification"))

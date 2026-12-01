@@ -1,6 +1,6 @@
 # PROJECT_STATUS — 語音總控（APK-VoiceHub）
 
-- 目前版本：v0.19.0（main 推送後由 CI 發佈 latest；使用說明書已在模擬器驗證）
+- 目前版本：v0.20.0（main 推送後由 CI 發佈 latest；使用說明書已在模擬器驗證）
 - 程式碼：`D:dev\APK-VoiceHub`；專案資料夾 `D:\01-Project\42-語音總控制APP`（CODE_LOCATION.txt 指過來）
 - 套件：`tw.hoonsor.voicehub`（LAB：`tw.hoonsor.voicehub.lab`）
 
@@ -30,6 +30,7 @@
 ## 版本歷程
 | 版本 | 日期 | commit | 變更 | 為什麼 |
 |---|---|---|---|---|
+| v0.20.0 | 2026-12-01 | （本次） | 新增內建動作 assistant_listen「叫出語音總控」：其他 APP（手指鍵盤）可綁手勢叫出對話畫面並開始聽，走 AssistantLauncher（和音量鍵、喚醒詞同一路），鎖定時依「鎖定時叫出」設定，每次記進偵測紀錄（標「其他 APP」）；BuiltinCatalog.EXTERNAL_ONLY 讓 AI 規劃看不到它；說明書加一節（例句測試排除只給其他 APP 的動作）；說明書方格段補「透明度在手勢精靈調」 | 倬：想用手指鍵盤在螢幕開著或關著時叫出語音總控 |
 | v0.19.0 | 2026-11-30 | （本次） | 修方格點擊用不了：①「開啟點擊功能」後對話視窗不收、接著聽下一句（手勢精靈回 leavesApp，原本會直接收起又不聽；GridPhrase.waitsNext，APP 也可在 data 放 expectsAnswer=true 要求接著聽）；②方格點擊／滑動／再點一次的結果帶 delayMs 時，對話視窗立刻收起、不唸回覆、不管「自動收起」設定（原本等唸完才收，0.6 秒後點到的是對話視窗本身；GridPhrase.closesNow、Reply.closeNow）；③方格句型找不到開放 grid_* 的 APP 時先重抓一次動作清單（剛叫出來的第一句會被當成開 APP）；併入 v0.17.1 feat/offline-grid（方格句型不問 AI）（GridPhraseTest 新增 3 項，共 168 項） | 倬錄影實測：說「開啟點擊功能」方格有出來，但說「點擊 23 之 1」沒反應（影片：唸回覆時說的話沒被收，唸完視窗就關了） |
 | v0.18.0 | 2026-11-30 | （本次） | 設定頁的模型欄位：按「測試」成功後，從服務的 /models 拿清單，欄位下面多「從清單選（N 個）」下拉選單，語音轉文字只列 Whisper 類、主力與備援只列對話模型（拿掉語音、圖片、安全過濾等，ModelLists）；目前的模型不在清單時按鈕會提醒；欄位仍可手動輸入。自動備份可以自選資料夾：「選擇備份資料夾」用系統資料夾選擇器（保留永久寫入權限），寫入與只留 7 份都改走 SAF；「改回預設資料夾」回到 Documents/HoonsorBackup/<APP>/；換資料夾後下一次一定寫新的一份（AutoBackup 1.1.0：customFolder、setCustomFolder、folderLabel、treeLabel；沒選過的行為不變）（ModelListsTest 3 項） | 倬：備援模型 llama-3.3-70b-versatile 被 Groq 下架，希望測試成功後用下拉選；備份路徑想自己選 |
 | v0.17.0 | 2026-11-29 | （本次） | 新增「螢幕鎖定時」設定（音量鍵手勢與喚醒詞共用，LockLaunch）：亮螢幕、解鎖後對話（預設）／直接在鎖定畫面對話／不叫出；對話畫面依設定 setShowWhenLocked＋setTurnScreenOn，解鎖模式用 requestDismissKeyguard，熄屏叫出時系統會自動取消第一次要求，所以重試一次、再取消就等 USER_PRESENT（30 秒逾時）；畫面已開著又被叫出時重新判斷。LAB 喚醒詞：靈敏度改成低 0.30／中 0.20／高 0.12／最高 0.06；設定頁開著時診斷（每秒顯示麥克風音量、寬鬆門檻 0.03 偵測到而正式門檻沒觸發記「差一點」）。從備份還原後立刻重排每日提醒、重開音量鍵待命與喚醒詞（原本要再進設定才生效）（WakeRulesTest 新增 2 項） | 倬實測：「嘿，賈維斯」10 次只成功 2～3 次；關螢幕說喚醒詞、按音量鍵都沒反應（原設計鎖定不叫出）；問安裝 LAB 版要不要重設設定 |
@@ -113,6 +114,8 @@
 43. [ ] 設定 › 自動備份 › 選擇備份資料夾，選一個資料夾（例如 Dropsync 同步的資料夾）→ 卡片顯示新位置；按「立即備份」→ 那個資料夾出現 VoiceHub-日期.json；按「改回預設資料夾」→ 之後又寫回 Documents/HoonsorBackup/VoiceHub/
 
 44. [ ] 說「開啟點擊功能」→ 方格出來、對話視窗留著並顯示「聆聽中」→ 說「點擊 23 之 1」→ 視窗馬上收起、那一格閃一下並被點到；再說一次「開啟點擊功能」後說「再點一次」也一樣
+45. [ ] 手指鍵盤 › 對應 › 新增綁定，「我的 App」選語音總控的「叫出語音總控」→ 按「測試」跳出對話畫面並在聽；實際用 Tap 喚醒後做那個手勢也能叫出（手指鍵盤在背景時）
+46. [ ] 螢幕關著時用 Tap 手勢叫出：依 設定 › 鎖定時叫出 的選項亮螢幕（解鎖後對話或直接對話）；設成「不叫出」時不跳出，偵測紀錄有「其他 APP」那一行。叫不出來時看偵測紀錄的通道（建議開語音總控的無障礙服務，熄屏時最穩）
 
 ## 已知問題
 - 模擬器（API 37）已驗證：對話畫面、測試台、app_list、alarm_set（交給倬的鬧鐘 APP 成功新增 00:00）、離線模式開 YouTube、查單與派工連不上分支。模擬器不在 Tailscale 內，派工成功分支未在裝置上驗證（電腦端 `/api/health` 正常）
@@ -131,6 +134,13 @@
 - [ ] 備份自選資料夾（SAF）｜app/src/main/java/tw/hoonsor/backup/AutoBackup.java｜android-auto-backup 1.1.0：customFolder／setCustomFolder／folderLabel／treeLabel，向下相容，其他 APP 也可能要
 
 ## 交接紀錄
+
+### 2026-12-01／電腦 A（v0.20.0 叫出語音總控給手指鍵盤）
+- 完成：BuiltinCatalog 加 assistant_listen（Risk.REVERSIBLE、無參數），BuiltinActions 先看 LockLaunch.allowed 再呼叫 AssistantLauncher.launch；EXTERNAL_ONLY 讓 Planner 不列出；manifest 重新產生；LogicTest 加 assistantListenExternalOnly；ManualTest 例句檢查排除 EXTERNAL_ONLY。模擬器：手指鍵盤 LAB（本機 debug 建置）的綁定清單出現「叫出語音總控」，按「測試」→「成功：已叫出語音總控」、對話畫面跳出且「聆聽中」（上層視窗通道）。170 項測試全過
+- 決定＋原因：放在語音總控、手指鍵盤不用改（它會自動讀各 APP 的 describe）；鎖定與亮螢幕沿用 AssistantActivity 既有邏輯，跟音量鍵、喚醒詞同一個設定，不另開選項；不給 AI 看，避免對話中被誤叫
+- 放棄：在手指鍵盤寫死「開語音總控」的系統動作（要改手指鍵盤、也拿不到鎖定設定）
+- 未驗證：螢幕關著時的實際行為（模擬器無法在熄屏時按測試）；熄屏時沒開語音總控無障礙服務、只靠上層視窗通道可能被系統擋下改發通知 → 待驗證 45、46
+- 同日：手勢精靈 v1.19.0 方格透明度可調（說明書方格段已補一句）
 
 ### 2026-11-30／電腦 A（v0.19.0 方格點擊修正）
 - 完成：方格叫出後接著聽、點擊前先收起對話視窗、冷啟動先重抓動作清單；併入 feat/offline-grid。模擬器（手勢精靈 1.18.0 LAB 自編、語音總控 LAB 用 Intent 帶文字）：冷啟動說「開啟點擊功能」→ 方格出來、視窗留著聆聽 →「點擊三十一之五」→ 視窗收起、Chrome 被點開

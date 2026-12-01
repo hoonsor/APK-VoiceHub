@@ -79,7 +79,13 @@ object CloudVoice {
                 }
                 played || stopped
             } catch (e: Exception) {
-                if (stopped) true else throw e // 被使用者打斷：不算失敗，也不要改用內建朗讀重唸
+                if (stopped) return@withContext true // 被使用者打斷：不算失敗，也不要改用內建朗讀重唸
+                // 已經唸出一部分才斷（串流逾時、伺服器中途回錯誤）：算唸過了，不要改用內建聲音從頭再唸一次
+                // （倬 2026-12-01：早上 7:00 唸完行程，7:03 又從頭唸一次）
+                if (played) {
+                    android.util.Log.w("CloudVoice", "雲端語音中途中斷，不重唸：${e.message}")
+                    true
+                } else throw e
             } finally {
                 runCatching { conn.disconnect() }
                 runCatching { t.stop() }

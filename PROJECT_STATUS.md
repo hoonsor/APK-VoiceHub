@@ -1,6 +1,6 @@
 # PROJECT_STATUS — 語音總控（APK-VoiceHub）
 
-- 目前版本：v0.20.0（main 推送後由 CI 發佈 latest；使用說明書已在模擬器驗證）
+- 目前版本：v0.20.1（main 推送後由 CI 發佈 latest；使用說明書已在模擬器驗證）
 - 程式碼：`D:dev\APK-VoiceHub`；專案資料夾 `D:\01-Project\42-語音總控制APP`（CODE_LOCATION.txt 指過來）
 - 套件：`tw.hoonsor.voicehub`（LAB：`tw.hoonsor.voicehub.lab`）
 
@@ -30,6 +30,7 @@
 ## 版本歷程
 | 版本 | 日期 | commit | 變更 | 為什麼 |
 |---|---|---|---|---|
+| v0.20.1 | 2026-12-01 | （本次） | 修每日行程唸兩次：雲端語音（MiniMax）唸到一半斷線時不再改用內建聲音從頭重唸（CloudVoice 已播出就算唸過，這也修到對話回覆）；定時播報記住「日期＋設定的時間」（briefLastKey），同一天同一個時間再被觸發就略過並寫進偵測紀錄；觸發後重排時往後推 10 分鐘，鬧鐘提早幾秒也不會又排到今天（CalendarBriefTest.briefOncePerDay） | 倬：設 7 點唸，7:00 唸一次、7:03 又唸一次 |
 | v0.20.0 | 2026-12-01 | （本次） | 新增內建動作 assistant_listen「叫出語音總控」：其他 APP（手指鍵盤）可綁手勢叫出對話畫面並開始聽，走 AssistantLauncher（和音量鍵、喚醒詞同一路），鎖定時依「鎖定時叫出」設定，每次記進偵測紀錄（標「其他 APP」）；BuiltinCatalog.EXTERNAL_ONLY 讓 AI 規劃看不到它；說明書加一節（例句測試排除只給其他 APP 的動作）；說明書方格段補「透明度在手勢精靈調」 | 倬：想用手指鍵盤在螢幕開著或關著時叫出語音總控 |
 | v0.19.0 | 2026-11-30 | （本次） | 修方格點擊用不了：①「開啟點擊功能」後對話視窗不收、接著聽下一句（手勢精靈回 leavesApp，原本會直接收起又不聽；GridPhrase.waitsNext，APP 也可在 data 放 expectsAnswer=true 要求接著聽）；②方格點擊／滑動／再點一次的結果帶 delayMs 時，對話視窗立刻收起、不唸回覆、不管「自動收起」設定（原本等唸完才收，0.6 秒後點到的是對話視窗本身；GridPhrase.closesNow、Reply.closeNow）；③方格句型找不到開放 grid_* 的 APP 時先重抓一次動作清單（剛叫出來的第一句會被當成開 APP）；併入 v0.17.1 feat/offline-grid（方格句型不問 AI）（GridPhraseTest 新增 3 項，共 168 項） | 倬錄影實測：說「開啟點擊功能」方格有出來，但說「點擊 23 之 1」沒反應（影片：唸回覆時說的話沒被收，唸完視窗就關了） |
 | v0.18.0 | 2026-11-30 | （本次） | 設定頁的模型欄位：按「測試」成功後，從服務的 /models 拿清單，欄位下面多「從清單選（N 個）」下拉選單，語音轉文字只列 Whisper 類、主力與備援只列對話模型（拿掉語音、圖片、安全過濾等，ModelLists）；目前的模型不在清單時按鈕會提醒；欄位仍可手動輸入。自動備份可以自選資料夾：「選擇備份資料夾」用系統資料夾選擇器（保留永久寫入權限），寫入與只留 7 份都改走 SAF；「改回預設資料夾」回到 Documents/HoonsorBackup/<APP>/；換資料夾後下一次一定寫新的一份（AutoBackup 1.1.0：customFolder、setCustomFolder、folderLabel、treeLabel；沒選過的行為不變）（ModelListsTest 3 項） | 倬：備援模型 llama-3.3-70b-versatile 被 Groq 下架，希望測試成功後用下拉選；備份路徑想自己選 |
@@ -116,6 +117,7 @@
 44. [ ] 說「開啟點擊功能」→ 方格出來、對話視窗留著並顯示「聆聽中」→ 說「點擊 23 之 1」→ 視窗馬上收起、那一格閃一下並被點到；再說一次「開啟點擊功能」後說「再點一次」也一樣
 45. [ ] 手指鍵盤 › 對應 › 新增綁定，「我的 App」選語音總控的「叫出語音總控」→ 按「測試」跳出對話畫面並在聽；實際用 Tap 喚醒後做那個手勢也能叫出（手指鍵盤在背景時）
 46. [ ] 螢幕關著時用 Tap 手勢叫出：依 設定 › 鎖定時叫出 的選項亮螢幕（解鎖後對話或直接對話）；設成「不叫出」時不跳出，偵測紀錄有「其他 APP」那一行。叫不出來時看偵測紀錄的通道（建議開語音總控的無障礙服務，熄屏時最穩）
+47. [ ] 每日行程只唸一次：隔天早上設定時間到時只唸一遍；若又聽到第二遍，打開 設定 › 偵測紀錄 看有沒有「[每日行程] 又被觸發一次…略過」，並確認手機上是不是同時裝了正式版和 LAB 版且兩個都開了每日行程（兩個 APP 各唸一次，程式擋不了）
 
 ## 已知問題
 - 模擬器（API 37）已驗證：對話畫面、測試台、app_list、alarm_set（交給倬的鬧鐘 APP 成功新增 00:00）、離線模式開 YouTube、查單與派工連不上分支。模擬器不在 Tailscale 內，派工成功分支未在裝置上驗證（電腦端 `/api/health` 正常）
@@ -134,6 +136,12 @@
 - [ ] 備份自選資料夾（SAF）｜app/src/main/java/tw/hoonsor/backup/AutoBackup.java｜android-auto-backup 1.1.0：customFolder／setCustomFolder／folderLabel／treeLabel，向下相容，其他 APP 也可能要
 
 ## 交接紀錄
+
+### 2026-12-01／電腦 A（v0.20.1 每日行程只唸一次）
+- 完成：找到重唸的路徑：CloudVoice 串流播到一半出錯（逾時、伺服器中途回錯）會丟例外，Speaker.speakCloud 回 false，speak() 就用內建 TTS 從頭再唸，整段播報約 2～3 分鐘，剛好對上倬說的 7:00、7:03。改成已播出就算唸過。另外加播報去重（briefLastKey）與觸發後重排往後推 10 分鐘。模擬器驗證：開啟每日行程排在 15:59 → 準時觸發一次、briefLastKey=2026-12-01@959、下一次排到 2026-12-02 15:59、通知「今天…沒有行程」
+- 決定＋原因：去重鍵用「日期＋設定的時間」而不是只用日期（當天改時間仍會照新時間唸）；雲端中途斷線寧可少唸後半段也不整段重唸（倬要只唸一次）
+- 未驗證：無法確定倬手機上是哪一個原因（手機沒接電腦、沒有當時的紀錄）；第二次觸發的略過路徑只有單元測試（模擬器沒 root，送不到不公開的接收器）→ 待實機驗證 47
+- 注意：正式版和 LAB 版設定各自獨立，兩個都開每日行程會各唸一次
 
 ### 2026-12-01／電腦 A（v0.20.0 叫出語音總控給手指鍵盤）
 - 完成：BuiltinCatalog 加 assistant_listen（Risk.REVERSIBLE、無參數），BuiltinActions 先看 LockLaunch.allowed 再呼叫 AssistantLauncher.launch；EXTERNAL_ONLY 讓 Planner 不列出；manifest 重新產生；LogicTest 加 assistantListenExternalOnly；ManualTest 例句檢查排除 EXTERNAL_ONLY。模擬器：手指鍵盤 LAB（本機 debug 建置）的綁定清單出現「叫出語音總控」，按「測試」→「成功：已叫出語音總控」、對話畫面跳出且「聆聽中」（上層視窗通道）。170 項測試全過

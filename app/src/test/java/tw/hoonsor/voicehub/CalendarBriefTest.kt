@@ -1,6 +1,7 @@
 package tw.hoonsor.voicehub
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -99,6 +100,19 @@ class CalendarBriefTest {
         assertEquals(LocalDateTime.of(2026, 11, 9, 21, 0), DailyBrief.nextFire(now, 21 * 60))
         assertEquals(LocalDateTime.of(2026, 11, 10, 7, 30), DailyBrief.nextFire(now, 7 * 60 + 30))
         assertEquals(LocalDateTime.of(2026, 11, 10, 20, 0), DailyBrief.nextFire(now, 20 * 60)) // 剛好現在：排明天
+    }
+
+    @Test fun briefOncePerDay() {
+        val seven = 7 * 60
+        val at7 = LocalDateTime.of(2026, 12, 1, 7, 0, 1)
+        assertTrue(DailyBrief.shouldFire(null, at7, seven))
+        val key = DailyBrief.fireKey(at7, seven)
+        assertFalse(DailyBrief.shouldFire(key, at7.plusMinutes(3), seven)) // 7:03 又觸發：不唸
+        assertTrue(DailyBrief.shouldFire(key, at7.plusMinutes(60), 8 * 60)) // 當天改成 8:00：照新時間唸
+        assertTrue(DailyBrief.shouldFire(key, at7.plusDays(1), seven)) // 隔天照常
+        // 鬧鐘提早幾秒觸發，重排時往後推，排到明天而不是今天 7:00
+        val early = LocalDateTime.of(2026, 12, 1, 6, 59, 58)
+        assertEquals(LocalDateTime.of(2026, 12, 2, 7, 0), DailyBrief.nextFire(early.plusMinutes(DailyBrief.REFIRE_GUARD_MIN), seven))
     }
 
     @Test fun briefDates() {

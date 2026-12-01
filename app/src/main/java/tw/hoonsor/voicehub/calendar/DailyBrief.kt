@@ -32,6 +32,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import org.json.JSONObject
 import tw.hoonsor.voicehub.agent.ToolRegistry
+import tw.hoonsor.voicehub.assistant.VolumeGestureService
 
 /**
  * 每天定時唸行程（從今天或明天起，連續 1～3 天）：AlarmManager 精準鬧鐘 → [DailyBriefReceiver] → [DailyBriefService]（前台服務，唸完就結束）。
@@ -41,6 +42,15 @@ object DailyBrief {
     private const val TAG = "DailyBrief"
     const val ACTION_FIRE = "tw.hoonsor.voicehub.BRIEF_FIRE"
     const val MAX_DAYS = 3
+
+    /** 定時播報觸發後重排時，把「現在」往後推這麼多分鐘：鬧鐘提早幾秒觸發也不會又排到今天同一個時間 */
+    const val REFIRE_GUARD_MIN = 10L
+
+    /** 這一次定時播報的鍵：日期＋設定的時間（純邏輯，有測試）。改了播報時間就是新的鍵，當天會照新時間再唸 */
+    fun fireKey(now: LocalDateTime, minuteOfDay: Int): String = "${now.toLocalDate()}@$minuteOfDay"
+
+    /** 定時觸發要不要唸：同一個鍵唸過就不唸（純邏輯，有測試） */
+    fun shouldFire(lastKey: String?, now: LocalDateTime, minuteOfDay: Int): Boolean = lastKey != fireKey(now, minuteOfDay)
 
     /** 下一次要唸的時間（純邏輯，有測試） */
     fun nextFire(now: LocalDateTime, minuteOfDay: Int): LocalDateTime {
@@ -88,13 +98,14 @@ object DailyBrief {
     fun canExact(ctx: Context) = ctx.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
     /** 依設定排下一次或取消；回傳排好的時間（關閉時 null） */
-    fun sync(ctx: Context): LocalDateTime? {
+    fun sync(ctx: Context, justFired: Boolean = false): LocalDateTime? {
         val am = ctx.getSystemService(AlarmManager::class.java)
         val pi = pending(ctx)
         am.cancel(pi)
         val s = Graph.settings
         if (!s.briefEnabled) return null
-        val at = nextFire(LocalDateTime.now(), s.briefMinute)
+        val now = LocalDateTime.now()
+        val at = nextFire(if (justFired) now.plusMinutes(REFIRE_GUARD_MIN) else now, s.briefMinute)
         val ms = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         runCatching {
             if (am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi)
@@ -114,9 +125,18 @@ class DailyBriefReceiver : BroadcastReceiver() {
         when (intent.action) {
             DailyBrief.ACTION_FIRE -> {
                 // 精準鬧鐘觸發時系統允許從背景啟動前台服務
-                runCatching { context.startForegroundService(Intent(context, DailyBriefService::class.java)) }
-                    .onFailure { Log.w("DailyBrief", "無法啟動朗讀服務：${it.message}") }
-                DailyBrief.sync(context)
+                val s = Graph.settings
+                val now = LocalDateTime.now()
+                if (DailyBrief.shouldFire(s.briefLastKey, now, s.briefMinute)) {
+                    s.briefLastKey = DailyBrief.fireKey(now, s.briefMinute)
+                    VolumeGestureService.log("[每日行程] 定時觸發，開始唸")
+                    runCatching { context.startForegroundService(Intent(context, DailyBriefService::class.java)) }
+                        .onFailure { Log.w("DailyBrief", "無法啟動朗讀服務：${it.message}") }
+                } else {
+                    VolumeGestureService.log("[每日行程] 又被觸發一次，今天這個時間已經唸過，略過")
+                }
+                val next = DailyBrief.sync(context, justFired = true)
+                Log.i("DailyBrief", "下一次：$next")
             }
             else -> DailyBrief.sync(context) // 開機、更新 APP、改時間、改時區、精準鬧鐘權限改變
         }

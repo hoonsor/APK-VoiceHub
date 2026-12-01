@@ -159,6 +159,10 @@ class Settings(context: Context) {
     var briefWhenEmpty: Boolean
         get() = p.getBoolean("briefWhenEmpty", true)
         set(v) = p.edit().putBoolean("briefWhenEmpty", v).apply()
+    /** 最後一次定時播報的鍵（[tw.hoonsor.voicehub.calendar.DailyBrief.fireKey]），同一天同一個時間只唸一次 */
+    var briefLastKey: String?
+        get() = p.getString("briefLastKey", null)
+        set(v) { p.edit().putString("briefLastKey", v).commit() } // commit：觸發後服務可能很快被系統收掉
     /** 行程用 MiniMax 雲端聲音唸（預設關：行程內容會送到 MiniMax 國際版） */
     var briefCloudVoice: Boolean
         get() = p.getBoolean("briefCloudVoice", false)

@@ -23,6 +23,35 @@ object AssistantLauncher {
      * 還必須真的有一個看得見的上層視窗，所以先放一個 1 像素的透明視窗再開，開完拿掉。
      * 1.5 秒內畫面沒出現（被系統或 ColorOS 擋下）就改發通知讓倬點。
      */
+    /**
+     * 從背景開一個自己的畫面（指令模式的開關跳板用）：無障礙服務 → 1 像素上層視窗。
+     * 跟 [launch] 一樣的通道，但不走數位助理、不檢查畫面有沒有出現；都不行回傳 null。
+     */
+    fun startFromBackground(ctx: Context, open: Intent, log: (String) -> Unit): String? {
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        (ctx as? AccessibilityService ?: VolumeAccessibilityService.instance)?.let { a11y ->
+            if (runCatching { a11y.startActivity(open) }.isSuccess) return "無障礙通道"
+        }
+        if (!SysSettings.canDrawOverlays(ctx)) return null
+        val wm = ctx.getSystemService(WindowManager::class.java)
+        val pixel = View(ctx)
+        val added = runCatching {
+            wm.addView(
+                pixel,
+                WindowManager.LayoutParams(
+                    1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                    PixelFormat.TRANSLUCENT,
+                ).apply { gravity = Gravity.TOP or Gravity.START },
+            )
+        }.isSuccess
+        main.postDelayed({
+            runCatching { ctx.startActivity(open) }.onFailure { log("開啟畫面失敗：${it.javaClass.simpleName}") }
+        }, 120)
+        main.postDelayed({ if (added) runCatching { wm.removeView(pixel) } }, 1500)
+        return "上層視窗開啟"
+    }
+
     fun launch(ctx: Context, log: (String) -> Unit): String {
         val open = Intent(ctx, AssistantActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         (ctx as? AccessibilityService ?: VolumeAccessibilityService.instance)?.let { a11y ->

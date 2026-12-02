@@ -5,7 +5,7 @@ plugins {
 }
 
 // SemVer → versionCode（1.2.3 → 10203）
-val appVersion = "0.20.1"
+val appVersion = "0.21.0"
 val appVersionCode = appVersion.split(".").map { it.toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c }
 
 // 共用簽章 hoonsor-release.jks：由 CI 從 Secrets 解出；本機或沒有 Secrets 時退回 debug 簽章
@@ -82,6 +82,9 @@ tasks.matching { it.name.startsWith("preLab") && it.name.endsWith("Build") }.con
     doFirst {
         require(wakeAar.exists() && file("src/lab/assets/kws/encoder.onnx").exists()) {
             "LAB 版缺少喚醒詞引擎：請先執行 bash tools/fetch-wakeword.sh"
+        }
+        require(file("src/lab/assets/asr/model.int8.onnx").exists()) {
+            "LAB 版缺少離線語音辨識模型：請先執行 bash tools/fetch-wakeword.sh"
         }
     }
 }

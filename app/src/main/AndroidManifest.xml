@@ -26,6 +26,8 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- 指令模式（F32）：背景持續收音的前台服務 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <queries>
         <!-- 找出其他實作 Agent API 的 APP -->
@@ -157,6 +159,32 @@
                 android:name="android.service.quicksettings.ACTIVE_TILE"
                 android:value="false" />
         </service>
+
+        <!-- 指令模式（F32）：快速設定磚、透明跳板（從前景啟動麥克風服務）、收音服務 -->
+        <service
+            android:name=".command.CommandTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="指令模式"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+        <activity
+            android:name=".command.CommandToggleActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name=".command.CommandService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- 音量鍵手勢待命（只等媒體音量改變的系統廣播，不錄音） -->
         <service

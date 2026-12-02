@@ -92,11 +92,13 @@ class WakeService : Service() {
         val s = Graph.settings
         val audio = getSystemService(AudioManager::class.java)
         val inCall = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION
-        val listen = WakeRules.shouldListen(s.wakeEnabled, s.wakeChargingOnly, charging(), WakeFeature.assistantOpen, inCall)
+        val command = tw.hoonsor.voicehub.command.CommandMode.on.value
+        val listen = !command && WakeRules.shouldListen(s.wakeEnabled, s.wakeChargingOnly, charging(), WakeFeature.assistantOpen, inCall)
         if (listen) startListening() else {
             stopListening()
             val why = when {
                 !s.wakeEnabled -> "已關閉"
+                command -> "指令模式開著，由指令模式聽喚醒詞"
                 WakeFeature.assistantOpen -> "對話中，暫停聆聽"
                 inCall -> "通話中，暫停聆聽"
                 else -> "沒在充電，暫停聆聽（選了「只在充電時」）"

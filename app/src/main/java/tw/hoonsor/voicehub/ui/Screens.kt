@@ -565,6 +565,9 @@ fun SettingsScreen() {
         SectionTitle("音量鍵叫出（藍牙耳機也可以）")
         VolumeGestureCard()
 
+        SectionTitle("指令模式（浮動小圓點）")
+        CommandModeCard()
+
         if (tw.hoonsor.voicehub.wake.WakeFeature.available) {
             SectionTitle("喚醒詞（LAB 試用）")
             WakeWordCard()

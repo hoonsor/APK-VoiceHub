@@ -13,5 +13,6 @@ object WakeFeature {
     var diagnose = false
     fun sync(ctx: Context) {}
     fun assistantOpened() {}
+    fun refresh() {}
     fun assistantClosed(ctx: Context) {}
 }

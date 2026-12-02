@@ -55,6 +55,9 @@ class BuiltinActions(private val context: Context) {
                 "battery_status" -> battery()
                 "calendar_agenda" -> calendarAgenda(params.optInt("day", 0).coerceIn(0, 20))
                 "assistant_listen" -> assistantListen()
+                "command_mode_on" -> commandMode(true)
+                "command_mode_off" -> commandMode(false)
+                "command_mode_toggle" -> commandMode(!tw.hoonsor.voicehub.command.CommandMode.on.value)
                 else -> AgentResult.fail(AgentApi.NOT_FOUND, "沒有這個動作：$action")
             }
         } catch (e: ActivityNotFoundException) {
@@ -362,6 +365,28 @@ class BuiltinActions(private val context: Context) {
         val how = AssistantLauncher.launch(context, log)
         log("叫出語音總控（$how）")
         return AgentResult.ok("已叫出語音總控", JSONObject().put("channel", how))
+    }
+
+    /** 指令模式開關：開啟要經過前景跳板畫面才拿得到麥克風（Android 14 起） */
+    private fun commandMode(on: Boolean): AgentResult {
+        val cm = tw.hoonsor.voicehub.command.CommandMode
+        if (!on) {
+            if (!cm.on.value) return AgentResult.ok("指令模式本來就是關的")
+            android.os.Handler(android.os.Looper.getMainLooper()).post { cm.stop(context) }
+            cm.log("其他 APP 或對話要求關閉")
+            return AgentResult.ok("已關閉指令模式")
+        }
+        if (cm.on.value) return AgentResult.ok("指令模式已經開著")
+        // 加上層視窗要在主執行緒；從對話（主執行緒）呼叫時直接做，從其他 APP（Binder 執行緒）呼叫時等主執行緒做完
+        var how: String? = null
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) how = cm.requestOn(context) else {
+            val latch = java.util.concurrent.CountDownLatch(1)
+            android.os.Handler(android.os.Looper.getMainLooper()).post { how = cm.requestOn(context); latch.countDown() }
+            latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        cm.log("要求開啟（${how ?: "沒有通道"}）")
+        return if (how == null) AgentResult.fail(AgentApi.UNAVAILABLE, "沒辦法從背景開啟指令模式：請打開語音總控的無障礙服務，或允許「顯示在其他應用程式上層」")
+        else AgentResult.ok("已開啟指令模式", JSONObject().put("channel", how))
     }
 
     private fun battery(): AgentResult {

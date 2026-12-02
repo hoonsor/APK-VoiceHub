@@ -141,11 +141,26 @@ object BuiltinCatalog {
             obj(),
             listOf("（手指鍵盤）點兩下叫出語音總控"),
         ),
+        ActionSpec(
+            "command_mode_on", "開啟指令模式", "開啟指令模式：畫面浮一顆小圓點，背景一直收音，聽到明確指令就直接執行（只做安全可復原的動作），不出聲，結果用圓點顏色表示。在對話中開啟時，對話視窗關掉後才開始聽。", Risk.REVERSIBLE,
+            obj(),
+            listOf("開啟指令模式", "進入指令模式", "打開浮動指令"),
+        ),
+        ActionSpec(
+            "command_mode_off", "關閉指令模式", "關閉指令模式：收起小圓點、停止背景收音。", Risk.REVERSIBLE,
+            obj(),
+            listOf("關閉指令模式", "結束指令模式"),
+        ),
+        ActionSpec(
+            "command_mode_toggle", "切換指令模式", "指令模式開著就關、關著就開。給手指鍵盤等其他 APP 綁同一個手勢開關用。", Risk.REVERSIBLE,
+            obj(),
+            listOf("（手指鍵盤）同一個手勢開關指令模式"),
+        ),
     )
 
     val DISPATCH_ACTIONS = setOf("dispatch_send", "dispatch_status")
     /** 只給其他 APP 呼叫、不給 AI 看的動作（在對話裡「叫出語音總控」沒有意義） */
-    val EXTERNAL_ONLY = setOf("assistant_listen")
+    val EXTERNAL_ONLY = setOf("assistant_listen", "command_mode_toggle")
     /** 結果含個人資料：不給 AI 看、不記進對話紀錄、只用手機內建聲音唸 */
     val PRIVATE_ACTIONS = setOf("calendar_agenda")
 

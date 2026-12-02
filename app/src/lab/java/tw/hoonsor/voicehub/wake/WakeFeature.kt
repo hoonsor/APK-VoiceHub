@@ -57,6 +57,11 @@ object WakeFeature {
         }
     }
 
+    /** 指令模式開關時呼叫：指令模式開著就讓出麥克風（指令模式自己會聽「嘿賈維斯」） */
+    fun refresh() {
+        WakeService.instance?.refresh()
+    }
+
     /** 對話畫面打開：它要用麥克風，喚醒詞先停 */
     fun assistantOpened() {
         assistantOpen = true

@@ -249,6 +249,63 @@ class Orchestrator(
         }
     }
 
+    /** 指令模式（背景收音、不出聲）處理一句話的結果 */
+    sealed interface CommandOutcome {
+        /** 不是指令（聊天、聽不懂）：什麼都不做 */
+        data object Ignored : CommandOutcome
+        data class Done(val summary: String) : CommandOutcome
+        data class Failed(val message: String) : CommandOutcome
+        /** 聽懂了，但不是安全可復原的動作（或要確認）：不執行 */
+        data class Blocked(val reason: String) : CommandOutcome
+    }
+
+    /**
+     * 指令模式：背景一直收音，聽到的每一句都會進來，所以要很保守。
+     * 1. 方格、常用簡單指令在手機上比對（不問 AI）。
+     * 2. [allowAi] 而且句子看起來像指令（[tw.hoonsor.voicehub.command.CommandRules.looksLikeCommand]）才問 AI；
+     *    提示 AI 這可能只是聊天，不確定就不要做事。
+     * 3. 只執行 read／reversible 的動作；要確認、會刪資料、派工一律不做（回 Blocked）。
+     * 不寫進對話紀錄、不改對話中的待確認狀態，跟對話畫面互不影響。
+     */
+    suspend fun command(utterance: String, allowAi: Boolean): CommandOutcome {
+        val local = gridCall(utterance) ?: fastCall(utterance)
+        val calls: List<PlannedCall> = if (local != null) listOf(local) else {
+            if (!allowAi || !tw.hoonsor.voicehub.command.CommandRules.looksLikeCommand(utterance)) return CommandOutcome.Ignored
+            val messages = listOf(
+                ChatMessage("system", Planner.systemPrompt(registry.catalogs.value, LocalDateTime.now(), Places.parse(settings.places).keys)),
+                ChatMessage("system", tw.hoonsor.voicehub.command.CommandRules.AI_HINT),
+                ChatMessage("user", utterance),
+            )
+            val plan = try {
+                adjusted(Planner.parsePlan(complete(messages)), utterance)
+            } catch (e: Exception) {
+                if (e !is AiException && e !is PlanParseException) throw e
+                return CommandOutcome.Failed("AI 連不上（${e.message}）")
+            }
+            plan.calls
+        }
+        if (calls.isEmpty()) return CommandOutcome.Ignored
+        calls.firstOrNull { !commandAllowed(it) }?.let { c ->
+            return CommandOutcome.Blocked("「${titleOf(c)}」不是可以復原的動作，指令模式不執行")
+        }
+        val results = mutableListOf<Pair<PlannedCall, AgentResult>>()
+        for (call in calls) {
+            val r = registry.execute(call.target, call.action, call.params, utterance = utterance)
+            results += call to r
+            when {
+                r.errorCode == AgentApi.NEEDS_CONFIRMATION -> return CommandOutcome.Blocked("「${titleOf(call)}」要先確認，指令模式不執行")
+                r.errorCode == AgentApi.NEEDS_UI -> openUi(r)
+                !r.ok -> return CommandOutcome.Failed(r.errorMessage?.ifBlank { null } ?: "${titleOf(call)}失敗")
+            }
+        }
+        return CommandOutcome.Done(localSummary(results))
+    }
+
+    /** 指令模式只做唯讀與可復原的動作；派工會送出去、叫出對話畫面另有開關，都不在這裡做 */
+    private fun commandAllowed(c: PlannedCall): Boolean =
+        tw.hoonsor.voicehub.command.CommandRules.riskAllowed(registry.riskOf(c.target, c.action)) &&
+            c.action !in BuiltinCatalog.DISPATCH_ACTIONS && c.action !in tw.hoonsor.voicehub.command.CommandRules.NOT_IN_COMMAND_MODE
+
     /** 鬧鐘／計時改送倬的鬧鐘、套用一次性規則（AlarmRouting） */
     private fun adjusted(plan: Plan, utterance: String): Plan =
         plan.copy(calls = plan.calls.map { AlarmRouting.adjust(it, registry.catalogs.value, utterance) })

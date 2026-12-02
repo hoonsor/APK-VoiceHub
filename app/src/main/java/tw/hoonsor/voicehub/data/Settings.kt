@@ -108,6 +108,16 @@ class Settings(context: Context) {
         get() = p.getBoolean("volumeA11yWasOn", false)
         set(v) = p.edit().putBoolean("volumeA11yWasOn", v).apply()
 
+    // ---- 指令模式（F32） ----
+    /** 指令模式開著（服務被系統收掉時用來提醒倬重開） */
+    var commandOn: Boolean
+        get() = p.getBoolean("commandOn", false)
+        set(v) = p.edit().putBoolean("commandOn", v).apply()
+    /** 辨識方式：CommandEngine 的名稱（預設先線上後離線，倬 2026-12-02） */
+    var commandEngine: String
+        get() = p.getString("commandEngine", null) ?: "ONLINE_FIRST"
+        set(v) = p.edit().putString("commandEngine", v).apply()
+
     // ---- 喚醒詞（只有 LAB 版有引擎） ----
     var wakeEnabled: Boolean
         get() = p.getBoolean("wakeEnabled", false)

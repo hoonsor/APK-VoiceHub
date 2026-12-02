@@ -39,6 +39,9 @@ app/src/main/java/tw/hoonsor/voicehub/
 │                         ToolRegistry（探索其他 APP＋分派）、Orchestrator（一句話的完整流程）、
 │                         OfflineParser／AppMatcher（離線句型與 APP 名稱比對，純邏輯）、AgentProvider（本 APP 的 Agent API）
 ├─ (tw/hoonsor/agent/HoonsorAgent.kt)  共用提供者 SDK：各 APP 整份複製使用，本 APP 的 AgentProvider 也用它
+├─ command/               指令模式（F32）：CommandService（麥克風前台服務＋VAD 切句＋轉文字）、CommandBubble（浮動圓點）、
+│                         CommandMode（開關、快速設定磚、透明跳板 CommandToggleActivity）、CommandRules（純邏輯）、
+│                         ZhConvert（簡轉繁，assets/s2t.txt）、OfflineAsr（lab：sherpa-onnx 串流 CTC；prod：空殼）
 ├─ dispatch/              語音派工：DispatchTrigger（觸發詞）、DispatchClient（HTTP）、DispatchQueue（離線暫存）、DispatchService
 ├─ data/                  Settings、KeyVault
 ├─ manual/                Manual：說明書解析、搜尋、依手機實際偵測結果判斷「可用／規劃中／未安裝」（純邏輯，ManualTest）
@@ -60,6 +63,9 @@ docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直�
 4. 依序執行 calls；`NEEDS_CONFIRMATION` 先問、`NEEDS_UI` 開畫面、`AMBIGUOUS` 請倬選、失敗就停
 5. 全部成功且是簡單動作 → 直接用各動作 summary 回覆（省一次 AI 呼叫）；有失敗或要解讀查詢資料 → 再給 AI 一輪
 6. 有跳到其他 APP（`data.leavesApp`）→ 唸完後自動收起對話視窗
+
+### 指令模式（Orchestrator.command）
+背景一直收音，每句都會進來，所以很保守：方格／FastPath 本機比對 → 線上轉出來而且句首是動作詞（`CommandRules.looksLikeCommand`）才問 AI（加 `AI_HINT`，不確定就回空 calls）→ 只執行 read／reversible，要確認、destructive、派工一律不做（回 Blocked，圓點黃）。不寫對話紀錄、不出聲。說「嘿賈維斯」照樣叫出對話畫面；說「關閉指令模式」就關。對話畫面開著、通話中讓出麥克風；指令模式開著時 LAB 的喚醒詞服務讓出麥克風。
 
 ## Agent API 協定的唯一來源
 - `docs/AGENT_PROTOCOL.md`：協定、SDK 用法、撰寫指南、**相容規則**。其他 APP 與 SOP 技能都引用這裡，改協定只改這裡
@@ -86,6 +92,10 @@ docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直�
 - 測試派工不要對正式網站 POST；若真的送了，要到派工網站按「取消」
 - 不同簽章的 APP 宣告同名權限，Android 12+ 會安裝失敗；換簽章前先備份再卸載
 - 背景不能錄音：動作跳到別的 APP 後不要自動再聽
+- 指令模式的麥克風前台服務**必須從前景啟動**（Android 14 起背景啟動會被靜音）：一律經過透明跳板 `CommandToggleActivity`；從其他 APP（Agent API）開啟時用 `AssistantLauncher.startFromBackground`（無障礙或 1 像素上層視窗）。模擬器驗證：`dumpsys audio` 要看到 `not silenced`
+- 離線辨識模型輸出簡體字，要經 `ZhConvert`；常見同音錯字在 `CommandRules.fixOffline`（「應量」→「音量」）
+- 除錯版的指令模式會讀 `files/command_feed/*.wav`（16 kHz 單聲道）當成聽到的話（模擬器沒辦法對麥克風講話）：`adb push` 到 /data/local/tmp 再 `run-as … cp`；release 不會執行
+- 另一個對話可能正在用 emulator-5554：要操作畫面時另開測試機（`~/.android/avd/VHTest.avd`，`emulator -avd VHTest -port 5556`）
 
 ## 倬的偏好
 繁體中文（台灣）、深色質感 UI、HSL 色票不用原色、手繪圖示、做不到要直說原因、每個設定有「測試」按鈕、

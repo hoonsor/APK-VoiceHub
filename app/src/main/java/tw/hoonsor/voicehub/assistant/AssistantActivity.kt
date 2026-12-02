@@ -145,6 +145,7 @@ class AssistantActivity : ComponentActivity() {
         super.onResume()
         lastResumedAt = android.os.SystemClock.elapsedRealtime()
         tw.hoonsor.voicehub.wake.WakeFeature.assistantOpened()
+        tw.hoonsor.voicehub.command.CommandMode.assistantOpened()
     }
 
     companion object {
@@ -163,6 +164,7 @@ class AssistantActivity : ComponentActivity() {
         if (!isChangingConfigurations) {
             vm.stopMic()
             tw.hoonsor.voicehub.wake.WakeFeature.assistantClosed(this)
+            tw.hoonsor.voicehub.command.CommandMode.assistantClosed()
         }
     }
 }

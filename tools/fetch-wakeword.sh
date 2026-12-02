@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 下載 LAB 版喚醒詞引擎（sherpa-onnx AAR）與中文關鍵字模型，核對 SHA-256 後放到 Gradle 要的位置。
-# 這些檔案約 65 MB，不進 Git；CI 與本機建置 LAB 版前都要先跑一次（已存在且雜湊正確就跳過）。
+# 下載 LAB 版喚醒詞引擎（sherpa-onnx AAR）、中文關鍵字模型與離線語音辨識模型，核對 SHA-256 後放到 Gradle 要的位置。
+# 這些檔案約 90 MB，不進 Git；CI 與本機建置 LAB 版前都要先跑一次（已存在且雜湊正確就跳過）。
 # 來源：k2-fsa/sherpa-onnx 官方 GitHub Releases（Apache-2.0）。模型在手機本機執行，不連網。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -9,11 +9,15 @@ AAR_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-o
 AAR_SHA="a8d09d1d32f3eb8520482c6d3d43fae674681c5b050385967c70a3c2c9bf0ee7"
 MODEL_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01-mobile.tar.bz2"
 MODEL_SHA="b812a043aef628a6915f89cb9a94e55f8e87e89ff904b516f822d7e0a3e6de2b"
+# 離線語音辨識（指令模式）：串流 Zipformer2 CTC 中文小模型 int8。官方沒公開雜湊，這是 2026-12-02 下載後自己算的
+ASR_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01.tar.bz2"
+ASR_SHA="b3b309f7ce4a737195fcc6963ea19b0653a7d3401580af5ae0d3e284cbb71f0b"
 
 AAR=app/libs-lab/sherpa-onnx-2.0.1.aar
 KWS=app/src/lab/assets/kws
+ASR=app/src/lab/assets/asr
 CACHE="${WAKEWORD_CACHE:-$HOME/.cache/hoonsor-wakeword}"
-mkdir -p "$(dirname "$AAR")" "$KWS" "$CACHE"
+mkdir -p "$(dirname "$AAR")" "$KWS" "$ASR" "$CACHE"
 
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 
@@ -49,4 +53,15 @@ if [ ! -f "$KWS/encoder.onnx" ] || [ ! -f "$KWS/tokens.txt" ]; then
   cp "$dir/tokens.txt" "$KWS/tokens.txt"
   rm -rf "$tmp"
 fi
+# 離線辨識只需要模型與 tokens（bbpe.model、test_wavs 不打包，省 APK 大小）
+if [ ! -f "$ASR/model.int8.onnx" ] || [ ! -f "$ASR/tokens.txt" ]; then
+  fetch "$ASR_URL" "$ASR_SHA" "$CACHE/asr-zh-ctc-small-int8.tar.bz2"
+  tmp=$(mktemp -d)
+  tar -xjf "$CACHE/asr-zh-ctc-small-int8.tar.bz2" -C "$tmp"
+  dir=$(find "$tmp" -maxdepth 1 -mindepth 1 -type d | head -1)
+  cp "$dir/model.int8.onnx" "$ASR/model.int8.onnx"
+  cp "$dir/tokens.txt" "$ASR/tokens.txt"
+  rm -rf "$tmp"
+fi
 echo "喚醒詞引擎就緒：$AAR、$KWS"
+echo "離線辨識模型就緒：$ASR"

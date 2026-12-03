@@ -242,7 +242,7 @@ class CommandService : Service() {
             return
         }
         val heard = SttFixes.apply(text, SttFixes.parse(Graph.settings.sttFixes))
-        CommandRules.modeSwitch(heard)?.let { on ->
+        CommandRules.modeSwitchCommand(heard)?.let { on ->
             if (!on) {
                 bubble?.setLast(heard, "關閉指令模式")
                 CommandMode.stop(this)

@@ -41,8 +41,10 @@ object CommandRules {
     private val chatter = Regex("你覺得|我覺得|他說|她說|剛剛|好無聊|哈哈|是不是|對不對|為什麼|怎麼會")
 
     private val wake = Regex("賈維斯|嘉維斯|加維斯|家維斯|甲維斯|佳維斯")
-    private val modeOff = Regex("(?:關閉|關掉|結束|離開|停止|退出)指令模式|指令模式(?:關閉|關掉|結束)")
-    private val modeOn = Regex("(?:開啟|打開|進入|啟動)指令模式")
+    private val modeOff = Regex("(?:關閉|關掉|結束|離開|停止|退出)(?:指令模式|浮動指令)|(?:指令模式|浮動指令)(?:關閉|關掉|結束)")
+    private val modeOn = Regex("(?:開啟|打開|進入|啟動|切到|切換到)(?:指令模式|浮動指令)|(?:指令模式|浮動指令)(?:打開|開啟)")
+    /** 問句（「怎麼開啟指令模式」「指令模式要怎麼關」）不是要開關，交給 AI 回答 */
+    private val askAbout = Regex("怎麼|怎樣|如何|為什麼|什麼是|是什麼|嗎|呢|可以.*嗎|能不能|會不會")
 
     /** 離線辨識常見的同音錯字（模擬器實測：「音量」→「應量」、「待辦」→「代辦」、「記一下」→「記以下」） */
     private val offlineFixes = listOf(
@@ -73,6 +75,16 @@ object CommandRules {
             modeOn.containsMatchIn(t) -> true
             else -> null
         }
+    }
+
+    /**
+     * 對話畫面裡說「開啟／關閉指令模式」：手機上直接判斷、不問 AI（倬 2026-12-03：要快、沒網路也能開）。
+     * 只收短句，問句、跟別的事連在一起的句子（「然後」「順便」）都交給 AI。
+     */
+    fun modeSwitchCommand(text: String): Boolean? {
+        val t = normalize(text)
+        if (t.length > 14 || askAbout.containsMatchIn(t) || Regex("然後|接著|順便|再來|之後").containsMatchIn(t)) return null
+        return modeSwitch(t)
     }
 
     /** 只做唯讀與可復原的動作；查不到風險（動作不存在）一律不做 */

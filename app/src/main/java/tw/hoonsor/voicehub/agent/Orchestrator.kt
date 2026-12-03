@@ -152,6 +152,11 @@ class Orchestrator(
             return runDirect(utterance, "map_navigate", JSONObject().put("destination", place), onEvent)
         }
 
+        // 「開啟／關閉指令模式」不問 AI：要快，沒網路也能開（倬 2026-12-03）
+        tw.hoonsor.voicehub.command.CommandRules.modeSwitchCommand(utterance)?.let { on ->
+            return runDirect(utterance, if (on) "command_mode_on" else "command_mode_off", JSONObject(), onEvent)
+        }
+
         // 手勢精靈的方格點擊（「開啟點擊功能」「點擊 5 之 9」）不問 AI：要快，AI 連不上時也要能用
         gridCall(utterance)?.let { call -> return runFast(utterance, call, onEvent) }
 

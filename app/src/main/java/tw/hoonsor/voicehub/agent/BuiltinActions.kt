@@ -386,7 +386,8 @@ class BuiltinActions(private val context: Context) {
         }
         cm.log("要求開啟（${how ?: "沒有通道"}）")
         return if (how == null) AgentResult.fail(AgentApi.UNAVAILABLE, "沒辦法從背景開啟指令模式：請打開語音總控的無障礙服務，或允許「顯示在其他應用程式上層」")
-        else AgentResult.ok("已開啟指令模式", JSONObject().put("channel", how))
+        // leavesApp：在對話裡開啟時，唸完就收起對話視窗，指令模式才會開始聽（對話畫面開著時麥克風讓給對話）
+        else AgentResult.ok("已開啟指令模式", JSONObject().put("channel", how).put("leavesApp", true))
     }
 
     private fun battery(): AgentResult {

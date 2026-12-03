@@ -43,6 +43,22 @@ class CommandRulesTest {
         assertEquals("打開手電筒", CommandRules.fixOffline("打開手電筒"))
     }
 
+    @Test fun localModeSwitchInConversation() {
+        assertEquals(true, CommandRules.modeSwitchCommand("開啟指令模式"))
+        assertEquals(true, CommandRules.modeSwitchCommand("幫我打開指令模式。"))
+        assertEquals(true, CommandRules.modeSwitchCommand("進入指令模式"))
+        assertEquals(true, CommandRules.modeSwitchCommand("打開浮動指令"))
+        assertEquals(true, CommandRules.modeSwitchCommand("切換到指令模式"))
+        assertEquals(false, CommandRules.modeSwitchCommand("關閉指令模式"))
+        assertEquals(false, CommandRules.modeSwitchCommand("把指令模式關掉"))
+        // 問句、複合句、無關的句子交給 AI
+        assertNull(CommandRules.modeSwitchCommand("怎麼開啟指令模式"))
+        assertNull(CommandRules.modeSwitchCommand("指令模式可以開嗎"))
+        assertNull(CommandRules.modeSwitchCommand("開啟指令模式然後打開手電筒"))
+        assertNull(CommandRules.modeSwitchCommand("打開手電筒"))
+        assertNull(CommandRules.modeSwitchCommand("開啟點擊功能"))
+    }
+
     @Test fun onlySafeRisks() {
         assertTrue(CommandRules.riskAllowed(Risk.READ))
         assertTrue(CommandRules.riskAllowed(Risk.REVERSIBLE))

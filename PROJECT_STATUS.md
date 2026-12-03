@@ -30,6 +30,7 @@
 ## 版本歷程
 | 版本 | 日期 | commit | 變更 | 為什麼 |
 |---|---|---|---|---|
+| v0.21.1 | 2026-12-03 | （本次） | 對話中說「開啟／關閉指令模式」改在手機上直接判斷、不問 AI（CommandRules.modeSwitchCommand：短句、排除問句與「然後／順便」連句；說法加「浮動指令」「切換到指令模式」「指令模式打開」）；開啟成功回 leavesApp，唸完自動收起對話視窗讓指令模式開始聽；指令模式中的關閉也改用同一個保守判斷（旁人問「怎麼關指令模式」不會關掉）（CommandRulesTest.localModeSwitchInConversation） | 倬：在對話裡用說的開指令模式，原本要經過 AI，改成手機上直接判斷 |
 | v0.21.0 | 2026-12-02 | （本次） | 新增指令模式（F32）：浮動小圓點＋背景持續收音，只執行明確且 read／reversible 的指令、不出聲，圓點顏色回饋（藍在聽／綠成功／紅失敗／黃沒做／灰暫停），點圓點看最後一句；辨識可選「先線上（Groq，4 秒逾時）後離線」或「只用離線」（LAB：sherpa-onnx streaming-zipformer-small-ctc-zh-int8＋OpenCC 簡轉繁＋同音錯字修正）；線上轉出且句首是動作詞才問 AI；說喚醒詞照樣叫出對話、對話與通話時讓出麥克風、LAB 喚醒詞服務在指令模式時讓出麥克風；快速設定磚「指令模式」、透明跳板從前景啟動麥克風服務；Agent API command_mode_on／off／toggle（toggle 只給其他 APP）；除錯版可讀 files/command_feed/*.wav 模擬收音（CommandRulesTest、ZhConvertTest） | 倬：想要像手勢精靈的浮動小工具，持續收音、只執行指令不回話；開關要能給手指鍵盤綁；辨識預設先線上後離線、只做安全可復原的動作、喚醒照樣叫出 |
 | v0.20.1 | 2026-12-01 | （本次） | 修每日行程唸兩次：雲端語音（MiniMax）唸到一半斷線時不再改用內建聲音從頭重唸（CloudVoice 已播出就算唸過，這也修到對話回覆）；定時播報記住「日期＋設定的時間」（briefLastKey），同一天同一個時間再被觸發就略過並寫進偵測紀錄；觸發後重排時往後推 10 分鐘，鬧鐘提早幾秒也不會又排到今天（CalendarBriefTest.briefOncePerDay） | 倬：設 7 點唸，7:00 唸一次、7:03 又唸一次 |
 | v0.20.0 | 2026-12-01 | （本次） | 新增內建動作 assistant_listen「叫出語音總控」：其他 APP（手指鍵盤）可綁手勢叫出對話畫面並開始聽，走 AssistantLauncher（和音量鍵、喚醒詞同一路），鎖定時依「鎖定時叫出」設定，每次記進偵測紀錄（標「其他 APP」）；BuiltinCatalog.EXTERNAL_ONLY 讓 AI 規劃看不到它；說明書加一節（例句測試排除只給其他 APP 的動作）；說明書方格段補「透明度在手勢精靈調」 | 倬：想用手指鍵盤在螢幕開著或關著時叫出語音總控 |
@@ -124,6 +125,7 @@
 50. [ ] 先線上：「新增待辦明天買牛奶」（要裝待辦 APP）→ 有執行；設定改「只用離線」（LAB 版）後同一句 → 不動作（離線不問 AI），「打開手電筒」仍會執行；比較兩種模式的反應速度
 51. [ ] 手指鍵盤綁「切換指令模式」：手勢一次開、一次關（手指鍵盤在背景、語音總控沒開畫面時）；從背景開不起來時看偵測紀錄「[指令模式] 要求開啟（…）」（沒開無障礙也沒上層權限會失敗）
 52. [ ] 指令模式開著時：說「嘿賈維斯」或音量鍵手勢 → 對話畫面跳出、圓點變灰「對話中，暫停」，關掉對話後變回藍色；講電話時圓點變灰；螢幕關著一段時間後再說指令仍有反應（ColorOS 可能收掉服務，記下多久）；一整天開著的耗電
+53. [ ] 對話中說「開啟指令模式」→ 馬上回「已開啟指令模式」（飛航模式也可以）、對話視窗收起、小圓點變藍開始聽；說「怎麼開啟指令模式」→ 不會直接開，由 AI 回答
 
 ## 已知問題
 - 模擬器（API 37）已驗證：對話畫面、測試台、app_list、alarm_set（交給倬的鬧鐘 APP 成功新增 00:00）、離線模式開 YouTube、查單與派工連不上分支。模擬器不在 Tailscale 內，派工成功分支未在裝置上驗證（電腦端 `/api/health` 正常）
@@ -142,6 +144,12 @@
 - [ ] 備份自選資料夾（SAF）｜app/src/main/java/tw/hoonsor/backup/AutoBackup.java｜android-auto-backup 1.1.0：customFolder／setCustomFolder／folderLabel／treeLabel，向下相容，其他 APP 也可能要
 
 ## 交接紀錄
+
+### 2026-12-03／電腦 A（v0.21.1 對話中直接開關指令模式）
+- 完成：Orchestrator.handle 在 Places 之後、gridCall 之前加 CommandRules.modeSwitchCommand → runDirect(command_mode_on／off)；command_mode_on 成功回 leavesApp；CommandService 改用同一判斷；說明書、版本歷程、待驗證 53
+- 決定＋原因：只收 14 字以內、非問句、非連句，寧可漏判交給 AI，也不要把「怎麼開指令模式」誤當開啟
+- 驗證（VHTest、關掉 Wi-Fi 與行動數據）：LAB 文字注入「開啟指令模式」→ 指令模式開啟、對話視窗自動收起、麥克風 not silenced；「關閉指令模式」→ 關閉；「怎麼開啟指令模式」→ 沒開啟，交給 AI（顯示 AI 連不上）。單元測試全過
+- 未完成：實機驗證第 53 項（真人聲音）
 
 ### 2026-12-02／電腦 A（v0.21.0 指令模式）
 - 完成：指令模式（F32）全套：CommandService／CommandBubble／CommandMode（磚、跳板）／CommandRules／Orchestrator.command／OfflineAsr（lab）／ZhConvert；三個 Agent 動作；設定頁卡片；說明書、FEATURES、AGENT_API、README、AGENTS 都已更新。圓點（CommandBubble）與離線辨識（OfflineAsr、ZhConvert、fetch 腳本）由兩個子代理平行寫，主線整合並驗證

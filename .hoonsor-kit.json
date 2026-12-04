@@ -1,0 +1,19 @@
+{
+    "android-auto-backup":  {
+                                "version":  "1.1.0",
+                                "installed":  "2026-12-05",
+                                "files":  {
+                                              "app/src/main/java/tw/hoonsor/backup/AutoBackup.java":  "76210345656a6fa6",
+                                              "app/src/main/java/tw/hoonsor/backup/BackupJobService.java":  "2964d4e2225277ca"
+                                          }
+                            },
+    "android-logkit":  {
+                           "version":  "1.0.0",
+                           "installed":  "2026-12-05",
+                           "files":  {
+                                         "app/src/main/java/tw/hoonsor/log/HLog.java":  "71cfec814f356fb9",
+                                         "app/src/main/java/tw/hoonsor/log/HLogProvider.java":  "b2b8f61bad1a2e9d",
+                                         "app/src/test/java/tw/hoonsor/log/HLogTest.kt":  "a7ef23804e988018"
+                                     }
+                       }
+}

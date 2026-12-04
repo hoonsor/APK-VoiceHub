@@ -85,6 +85,7 @@ class CommandService : Service() {
     }
 
     override fun onDestroy() {
+        tw.hoonsor.log.HLog.i("Service", "指令模式服務停止")
         instance = null
         running = false
         runCatching { getSystemService(AudioManager::class.java).removeOnModeChangedListener(audioMode) }

@@ -19,6 +19,7 @@ class VolumeAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        tw.hoonsor.log.HLog.i("Service", "音量鍵無障礙服務連上")
         core = VolumeGestureCore(this, "無障礙").also {
             it.enabled = Graph.settings.volumeGesture
             it.register()
@@ -51,6 +52,7 @@ class VolumeAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        tw.hoonsor.log.HLog.i("Service", "音量鍵無障礙服務結束")
         core?.unregister()
         core = null
         instance = null

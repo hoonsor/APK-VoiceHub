@@ -145,6 +145,7 @@ class VolumeGestureService : Service() {
         core = VolumeGestureCore(this, "通知")
         core.register()
         running.value = true
+        tw.hoonsor.log.HLog.i("Service", "音量鍵待命服務啟動（前台）")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -162,6 +163,7 @@ class VolumeGestureService : Service() {
     }
 
     override fun onDestroy() {
+        tw.hoonsor.log.HLog.i("Service", "音量鍵待命服務停止")
         core.unregister()
         running.value = false
         super.onDestroy()
@@ -201,6 +203,8 @@ class VolumeGestureService : Service() {
         fun log(msg: String) {
             val time = SimpleDateFormat("HH:mm:ss.S", Locale.TAIWAN).format(Date())
             logFlow.value = (listOf("$time  $msg") + logFlow.value).take(LOG_MAX)
+            // 同一筆也寫進 APP Log（會留存、可匯出）；畫面上只顯示最近 LOG_MAX 筆
+            tw.hoonsor.log.HLog.i("偵測", msg)
         }
 
         fun clearLog() { logFlow.value = emptyList() }

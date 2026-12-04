@@ -50,6 +50,9 @@ object Graph {
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        // APP 內 Log（設定 › 問題排查紀錄 可匯出給 AI 排查）；最先初始化，後面出錯才記得到
+        tw.hoonsor.log.HLog.init(this, if (packageName.endsWith(".lab")) "VoiceHub-LAB" else "VoiceHub")
+        tw.hoonsor.backup.AutoBackup.logger = tw.hoonsor.backup.AutoBackup.Logger { msg -> tw.hoonsor.log.HLog.i("Backup", msg) }
         Graph.init(this)
         // 每次 APP 啟動都重排一次每日行程提醒（ColorOS 可能清掉排程）
         runCatching { tw.hoonsor.voicehub.calendar.DailyBrief.sync(this) }

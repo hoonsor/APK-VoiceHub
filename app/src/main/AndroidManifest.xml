@@ -235,6 +235,13 @@
             android:foregroundServiceType="mediaPlayback" />
 
         <!-- 本 APP 自己的 Agent API（內建系統動作），其他 APP 也能呼叫 -->
+        <!-- android-logkit：匯出 Log 的唯讀分享（只開放 cache/hlog-export/ 的匯出檔） -->
+        <provider
+            android:name="tw.hoonsor.log.HLogProvider"
+            android:authorities="${applicationId}.hlog"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <provider
             android:name=".agent.AgentProvider"
             android:authorities="${applicationId}.agent"

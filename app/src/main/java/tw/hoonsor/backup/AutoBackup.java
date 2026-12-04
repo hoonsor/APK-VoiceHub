@@ -49,6 +49,8 @@ import java.util.concurrent.TimeUnit;
  *    {@link #setCustomFolder}（模組會保留永久寫入權限）；傳 null 改回預設的 Documents/HoonsorBackup/&lt;APP&gt;/。
  *    顯示位置用 {@link #folderLabel}。沒選過的 APP 行為完全不變。
  *
+ * 5.（選用，1.1.0）要把備份結果記進 APP 的 Log：設定 {@link #logger}（例如 android-logkit 的 HLog）。
+ *
  * 規則：內容和上一次完全一樣就不另存一份（不會讓 Dropbox 塞滿相同檔案）；每個 APP 只留最近 {@link #KEEP} 份。
  * 金鑰（API key、Keystore 加密的資料）不要放進備份：換手機後本來就解不開，也不該離開手機。
  */
@@ -65,6 +67,18 @@ public final class AutoBackup {
         String mimeType();
         /** 在背景執行緒呼叫；丟出例外就算這次失敗 */
         void write(Context context, OutputStream out) throws Exception;
+    }
+
+    /** 備份過程的紀錄輸出（1.1.0）；APP 設定後，排程觸發、成功、略過、失敗都會呼叫 */
+    public interface Logger { void log(String msg); }
+
+    public static volatile Logger logger;
+
+    static void log(String msg) {
+        Logger l = logger;
+        if (l != null) {
+            try { l.log(msg); } catch (Throwable ignored) { }
+        }
     }
 
     public static final int KEEP = 7;
@@ -110,6 +124,7 @@ public final class AutoBackup {
      * 換資料夾後下一次備份一定寫一份新的（不因內容沒變就略過），新資料夾才會有檔案。
      */
     public static void setCustomFolder(Context c, Uri tree) {
+        log(tree == null ? "備份資料夾改回預設" : "備份資料夾改成 " + treeLabel(DocumentsContract.getTreeDocumentId(tree)));
         ContentResolver cr = c.getContentResolver();
         Uri old = customFolder(c);
         int rw = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
@@ -188,9 +203,13 @@ public final class AutoBackup {
     /** 「立即備份」按鈕：背景執行，done 在背景執行緒回呼（null＝成功，否則是錯誤訊息） */
     public static void runNowAsync(Context c, final Callback done) {
         final Context app = c.getApplicationContext();
-        new Thread(() -> {
-            String err = runOnce(app, true);
-            if (done != null) done.onDone(err);
+        // 不用 lambda：非 Gradle 專案用 javac -bootclasspath android.jar 編譯時沒有 LambdaMetafactory
+        new Thread(new Runnable() {
+            @Override public void run() {
+                log("手動立即備份");
+                String err = runOnce(app, true);
+                if (done != null) done.onDone(err);
+            }
         }, "auto-backup").start();
     }
 
@@ -214,6 +233,7 @@ public final class AutoBackup {
             SharedPreferences p = prefs(app);
             if (!force && hash.equals(p.getString("lastHash", "")) && p.getString("lastFile", null) != null) {
                 p.edit().putLong("lastSuccess", System.currentTimeMillis()).remove("lastError").apply();
+                log("內容沒變，沿用 " + p.getString("lastFile", null));
                 return null;
             }
             String name = fileName(s.appName(), s.extension(), new Date());
@@ -227,10 +247,12 @@ public final class AutoBackup {
             }
             p.edit().putLong("lastSuccess", System.currentTimeMillis()).putString("lastHash", hash)
                     .putString("lastFile", name).remove("lastError").apply();
+            log("已備份 " + name + "（" + tmp.length() + " bytes，" + (tree == null ? ROOT + s.appName() + "/" : "自選資料夾") + "）");
             return null;
         } catch (Throwable t) {
             String msg = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
             prefs(app).edit().putString("lastError", msg).apply();
+            log("備份失敗：" + t);
             return msg;
         } finally {
             if (tmp != null) //noinspection ResultOfMethodCallIgnored

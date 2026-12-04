@@ -579,6 +579,9 @@ fun SettingsScreen() {
         SectionTitle("自動備份")
         AutoBackupCard()
 
+        SectionTitle("問題排查紀錄")
+        LogCard()
+
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlineButton("儲存", icon = Glyph.Check, primary = true) { save() }
             Spacer(Modifier.size(10.dp))

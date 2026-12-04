@@ -1,6 +1,6 @@
 # PROJECT_STATUS — 語音總控（APK-VoiceHub）
 
-- 目前版本：v0.21.0（main 推送後由 CI 發佈 latest；使用說明書已在模擬器驗證）
+- 目前版本：v0.22.0（main 推送後由 CI 發佈 latest；使用說明書已在模擬器驗證）
 - 程式碼：`D:dev\APK-VoiceHub`；專案資料夾 `D:\01-Project\42-語音總控制APP`（CODE_LOCATION.txt 指過來）
 - 套件：`tw.hoonsor.voicehub`（LAB：`tw.hoonsor.voicehub.lab`）
 
@@ -30,6 +30,7 @@
 ## 版本歷程
 | 版本 | 日期 | commit | 變更 | 為什麼 |
 |---|---|---|---|---|
+| v0.22.0 | 2026-12-05 | （本次） | 新增「設定 › 問題排查紀錄」（hoonsor-kit android-logkit 1.0.0，`tw/hoonsor/log/HLog.java`）：寫到 files/hlog/（256 KB×4 輪替），每行含毫秒時間、等級、執行緒、標籤，寫入前遮罩身分證／手機／市話／Email／API key；自動記 APP 啟動、上次行程結束原因（ApplicationExitInfo）、未捕捉例外；「分享 Log」（自帶唯讀 HLogProvider）／「存成檔案」／「清除」，匯出檔含版本、裝置、電池最佳化、待機分組、精準鬧鐘、系統下一個鬧鐘、通知、最近結束原因、logcat。偵測紀錄（含每日行程、指令模式）每筆同時寫進 HLog；音量鍵待命、無障礙、指令模式服務啟停寫入；AutoBackup 1.1.0 的 logger 記排程觸發、成功、沿用、失敗（HLogTest 8 項） | 倬：每日行程 7 點沒唸，懷疑被同時響的鬧鐘中斷，但沒有紀錄可查；要每個 APP 都能匯出 Log 給 AI 排查 |
 | v0.21.2 | 2026-12-05 | （本次） | 每日行程播報遇到鬧鐘同時響：開始唸前先看有沒有別的 APP 在播鬧鐘或來電鈴聲（activePlaybackConfigurations 的 USAGE_ALARM／NOTIFICATION_RINGTONE），有就等它停（最多 10 分鐘）再過 3 秒才唸；音訊焦點改成暫時獨占（GAIN_TRANSIENT），唸到一半被搶走（貪睡再響、來電）就停下，等對方結束後從頭重唸（最多 2 次）；服務逾時 5 → 18 分鐘；每一步（觸發、讀到幾個行程與天氣、等鬧鐘、焦點、開始、唸完幾秒、被打斷、失敗原因、下一次排程）都寫進 設定 › 偵測紀錄（CalendarBriefTest.waitsForOtherAlarm） | 倬：12/4 早上 7 點該唸今明兩天行程與天氣卻沒唸，當時鬧鐘 APP 正在響 |
 | v0.21.1 | 2026-12-03 | （本次） | 對話中說「開啟／關閉指令模式」改在手機上直接判斷、不問 AI（CommandRules.modeSwitchCommand：短句、排除問句與「然後／順便」連句；說法加「浮動指令」「切換到指令模式」「指令模式打開」）；開啟成功回 leavesApp，唸完自動收起對話視窗讓指令模式開始聽；指令模式中的關閉也改用同一個保守判斷（旁人問「怎麼關指令模式」不會關掉）（CommandRulesTest.localModeSwitchInConversation） | 倬：在對話裡用說的開指令模式，原本要經過 AI，改成手機上直接判斷 |
 | v0.21.0 | 2026-12-02 | （本次） | 新增指令模式（F32）：浮動小圓點＋背景持續收音，只執行明確且 read／reversible 的指令、不出聲，圓點顏色回饋（藍在聽／綠成功／紅失敗／黃沒做／灰暫停），點圓點看最後一句；辨識可選「先線上（Groq，4 秒逾時）後離線」或「只用離線」（LAB：sherpa-onnx streaming-zipformer-small-ctc-zh-int8＋OpenCC 簡轉繁＋同音錯字修正）；線上轉出且句首是動作詞才問 AI；說喚醒詞照樣叫出對話、對話與通話時讓出麥克風、LAB 喚醒詞服務在指令模式時讓出麥克風；快速設定磚「指令模式」、透明跳板從前景啟動麥克風服務；Agent API command_mode_on／off／toggle（toggle 只給其他 APP）；除錯版可讀 files/command_feed/*.wav 模擬收音（CommandRulesTest、ZhConvertTest） | 倬：想要像手勢精靈的浮動小工具，持續收音、只執行指令不回話；開關要能給手指鍵盤綁；辨識預設先線上後離線、只做安全可復原的動作、喚醒照樣叫出 |
@@ -129,6 +130,10 @@
 53. [ ] 對話中說「開啟指令模式」→ 馬上回「已開啟指令模式」（飛航模式也可以）、對話視窗收起、小圓點變藍開始聽；說「怎麼開啟指令模式」→ 不會直接開，由 AI 回答
 54. [ ] 鬧鐘和每日行程設同一個時間：鬧鐘響的時候語音總控不唸，關掉鬧鐘約 3 秒後開始唸今明兩天行程與天氣；按貪睡時唸到一半若鬧鐘再響，會停下、等鬧鐘停後從頭再唸。之後若又沒唸，打開 設定 › 偵測紀錄 找「[每日行程]」開頭的幾行，截圖或匯出給 AI
 
+54. [ ] 設定 › 問題排查紀錄 → 狀態顯示「目前約 N KB，從 … 開始」；按「分享 Log」→ 分享面板出現 VoiceHub-log-日期.txt，分享到 LINE 或雲端硬碟後打開，開頭有版本、手機型號、背景限制，後面有 APP Log
+55. [ ] 同一張卡按「存成檔案」→ 系統存檔畫面，存到下載資料夾後用檔案管理打開看得到內容；按「清除」→ 狀態變「還沒有紀錄」（模擬器的存檔畫面會讓 System UI 當掉，所以留給實機）
+56. [ ] 隔天早上每日行程播報後（不管有沒有唸）匯出 Log → 有「[每日行程]」那幾行與鬧鐘 APP 的時間可以對照（鬧鐘 APP v0.15.0 起也有 Log）
+
 ## 已知問題
 - 模擬器（API 37）已驗證：對話畫面、測試台、app_list、alarm_set（交給倬的鬧鐘 APP 成功新增 00:00）、離線模式開 YouTube、查單與派工連不上分支。模擬器不在 Tailscale 內，派工成功分支未在裝置上驗證（電腦端 `/api/health` 正常）
 - ACTION_SET_ALARM 的 SKIP_UI 是否被尊重取決於處理的時鐘 APP（倬的鬧鐘 APP 會開畫面）
@@ -143,9 +148,18 @@
 5. 主動代理化：等倬決定 PRD 方向稿的 D1～D8（`D:\01-Project\42-語音總控制APP\docs\PRD-Duet化方向-v0.1.md`），先做 M0
 
 ## ♻️ 可回收候選
-- [ ] 備份自選資料夾（SAF）｜app/src/main/java/tw/hoonsor/backup/AutoBackup.java｜android-auto-backup 1.1.0：customFolder／setCustomFolder／folderLabel／treeLabel，向下相容，其他 APP 也可能要
+- [x] 備份自選資料夾（SAF）｜app/src/main/java/tw/hoonsor/backup/AutoBackup.java｜android-auto-backup 1.1.0：customFolder／setCustomFolder／folderLabel／treeLabel，向下相容，其他 APP 也可能要 → 已回收為 android-auto-backup@1.1.0（2026-12-05，另加 logger 掛勾）
+- [x] APP 內 Log 與匯出｜app/src/main/java/tw/hoonsor/log/｜所有自建 APP 都要 → 已回收為 android-logkit@1.0.0（2026-12-05）
 
 ## 交接紀錄
+
+### 2026-12-05／電腦 A（v0.22.0 問題排查紀錄）
+- 完成：android-logkit（HLog、HLogProvider、HLogTest）在本 APP 先做、模擬器驗證後收進模組庫；設定頁 LogCard；偵測紀錄轉寫 HLog；服務啟停記錄；AutoBackup 1.1.0（logger、不用 lambda）收回模組庫；同一輪其他 11 個 APP 也裝了兩個模組
+- 決定＋原因：①Java 寫、不用 lambda、自帶 ContentProvider，APK-Photo 的 javac 建置也能用、不跟 APP 原本的 FileProvider 搶 authority；②匯出是單一純文字檔，AI 直接讀；③偵測紀錄維持畫面上 20 筆，但每筆同時進 HLog，不做兩套；④匯出加 ApplicationExitInfo、待機分組、系統下一個鬧鐘，用來判斷「被系統殺掉」還是「被鬧鐘搶走聲音」
+- 放棄＋原因：androidx FileProvider（Photo 沒有 androidx、authority 衝突）；匯出 zip（AI 讀純文字最方便，檔案也不大）；新增語音動作「匯出 Log」（這次不做，分享面板需要人在手機上操作）
+- 驗證（VHTest）：啟動寫入「APP 啟動」；`cmd jobscheduler run -f` 觸發備份 → Log 有「排程觸發每日備份」「已備份 VoiceHub-….json」；force-stop 再開 → Log 記「上次結束：使用者要求（USER_REQUESTED）」；「分享 Log」→ 分享面板顯示檔名（HLogProvider query 正常），匯出檔 95 行、各段齊全。單元測試全過、正式與 LAB debug 建置通過
+- 未完成：每日行程（calendar/DailyBrief.kt）與語音播放（voice/*）的音訊焦點記錄由「每日行程 7 點沒唸」那個對話處理（DailyBrief.log 已經會進 HLog）；實機驗證 54～56
+- 環境注意：LAB 建置前要 `bash tools/fetch-wakeword.sh`（worktree 也要）
 
 ### 2026-12-05／電腦 A（v0.21.2 每日播報與鬧鐘衝突）
 - 完成：DailyBriefService 唸之前等別的鬧鐘或來電鈴聲停下、獨占焦點、被搶走就重唸，並把每一步寫進偵測紀錄

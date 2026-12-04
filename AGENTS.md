@@ -83,6 +83,11 @@ docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直�
 - **大腦也宣告 `tw.hoonsor.permission.AGENT`**：先裝大腦、後裝其他 APP 時，signature 權限才拿得到（所有 APP 必須同一把簽章）
 - **LAB 版可用 adb 注入文字**（`--es text "…"`）：方便自動化測試整條流程；正式版關閉
 
+## Log（android-logkit）
+- `tw/hoonsor/log/HLog.java` 是 hoonsor-kit 模組檔，不要改；要改先改模組庫再 `kit-add.ps1 android-logkit <repo> -Update`
+- 新功能的排程觸發、服務啟停、播放開始／結束／被中斷、catch 到的例外都要 `HLog.i/w/e`；偵測紀錄（`VolumeGestureService.log`）已同步寫進 HLog，不要再加一套
+- 不把對話全文、行程內容全文寫進 Log（遮罩只擋固定樣式）
+
 ## 絕對不要重踩的坑
 - Gradle 用 JDK 25 會失敗；中文路徑會讓 Gradle 出錯（程式碼放 `D:\dev\APK-VoiceHub`）
 - `backup_rules`／`data_extraction_rules` 不能 `exclude` 沒有被 `include` 的檔案，lint 會擋 release

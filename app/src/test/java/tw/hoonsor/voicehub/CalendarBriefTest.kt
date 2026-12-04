@@ -102,6 +102,16 @@ class CalendarBriefTest {
         assertEquals(LocalDateTime.of(2026, 11, 10, 20, 0), DailyBrief.nextFire(now, 20 * 60)) // 剛好現在：排明天
     }
 
+    @Test fun waitsForOtherAlarm() {
+        val alarm = android.media.AudioAttributes.USAGE_ALARM
+        val ring = android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE
+        val media = android.media.AudioAttributes.USAGE_MEDIA
+        org.junit.Assert.assertTrue(tw.hoonsor.voicehub.calendar.DailyBrief.otherAlarmPlaying(listOf(media, alarm)))
+        org.junit.Assert.assertTrue(tw.hoonsor.voicehub.calendar.DailyBrief.otherAlarmPlaying(listOf(ring)))
+        org.junit.Assert.assertFalse(tw.hoonsor.voicehub.calendar.DailyBrief.otherAlarmPlaying(listOf(media)))
+        org.junit.Assert.assertFalse(tw.hoonsor.voicehub.calendar.DailyBrief.otherAlarmPlaying(emptyList()))
+    }
+
     @Test fun briefOncePerDay() {
         val seven = 7 * 60
         val at7 = LocalDateTime.of(2026, 12, 1, 7, 0, 1)

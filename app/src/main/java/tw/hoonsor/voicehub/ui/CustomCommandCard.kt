@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -34,6 +36,7 @@ import tw.hoonsor.voicehub.Graph
 import tw.hoonsor.voicehub.agent.ActionSpec
 import tw.hoonsor.voicehub.agent.AgentApi
 import tw.hoonsor.voicehub.agent.AgentCatalog
+import tw.hoonsor.voicehub.agent.ParamOptions
 import tw.hoonsor.voicehub.agent.Risk
 import tw.hoonsor.voicehub.command.CommandRules
 import tw.hoonsor.voicehub.command.CustomCommand
@@ -131,7 +134,8 @@ private fun riskLabel(r: Risk?): String = when (r) {
     null -> "找不到這個動作"
 }
 
-private fun appName(cat: AgentCatalog): String = if (cat.builtin) "語音總控" else cat.app
+/** 正式版和 LAB 版都裝時名稱一樣，LAB 加註分辨 */
+private fun appName(cat: AgentCatalog): String = if (cat.builtin) "語音總控" else cat.app + if (cat.packageName.endsWith(".lab") && !cat.app.contains("LAB")) "（LAB）" else ""
 
 @Composable
 private fun CommandRow(
@@ -182,10 +186,46 @@ private fun CommandEditor(
     var action by remember { mutableStateOf(original?.action.orEmpty()) }
     val values = remember { mutableStateMapOf<String, String>().apply { original?.params?.let { p -> p.keys().forEach { put(it, p.opt(it).toString()) } } } }
     var error by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var loadNote by remember { mutableStateOf("") }
+    val manual = remember { mutableStateMapOf<String, Boolean>() }
+    val scope = rememberCoroutineScope()
 
     val cat = usable.firstOrNull { it.packageName == target } ?: usable.firstOrNull { it.action(action) != null }
     val actions = cat?.actions?.filter { !it.deprecated && it.name !in CommandRules.NOT_IN_COMMAND_MODE }.orEmpty()
     val spec: ActionSpec? = actions.firstOrNull { it.name == action }
+
+    /**
+     * 「讀取資料」：重新向各 APP 要動作清單（describe），再把這個 APP 各參數的清單動作（唯讀）各跑一次，
+     * 結果放進 optionCache，參數就能用下拉選單選。回傳要顯示的說明。
+     */
+    suspend fun loadOptions(pkg: String): String {
+        Graph.registry.refresh()
+        val c = Graph.registry.catalogs.value.firstOrNull { it.packageName == pkg } ?: return "找不到這個 APP 的動作，確認它有裝、版本夠新"
+        val wanted = mutableMapOf<String, MutableList<Pair<String, ParamOptions.Source>>>()
+        c.actions.filter { !it.deprecated }.forEach { a ->
+            val props = a.params.optJSONObject("properties") ?: return@forEach
+            props.keys().forEach { n ->
+                ParamOptions.sourceFor(c, a, n, props.optJSONObject(n) ?: JSONObject())?.let { src -> wanted.getOrPut(src.action) { mutableListOf() } += n to src }
+            }
+        }
+        var got = 0
+        val failed = mutableListOf<String>()
+        wanted.forEach { (listAction, params) ->
+            val r = Graph.registry.execute(c.packageName, listAction, JSONObject(), utterance = null)
+            if (!r.ok) { failed += "${c.action(listAction)?.title ?: listAction}（${r.errorMessage}）"; return@forEach }
+            params.forEach { (n, src) ->
+                val o = ParamOptions.parse(r.data, n, src)
+                optionCache["${c.packageName}/${src.action}/$n"] = o
+                got += o.size
+            }
+        }
+        return buildString {
+            append("已讀取${appName(c)}：${c.actions.count { !it.deprecated }} 個動作")
+            if (wanted.isNotEmpty()) append("，${wanted.size} 份清單、共 $got 個可選的值") else append("（這個 APP 的參數沒有可讀的清單，要自己輸入）")
+            if (failed.isNotEmpty()) append("；讀不到：${failed.joinToString("、")}")
+        }
+    }
 
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text(if (original == null) "新增自訂指令" else "編輯自訂指令", color = C.text, style = MaterialTheme.typography.titleSmall)
@@ -193,19 +233,31 @@ private fun CommandEditor(
         Field("說法（好幾個用「、」分開）", phrases, { phrases = it; error = "" }, placeholder = "例如：上班模式、我要上班了")
 
         Text("哪個 APP", color = C.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
-        if (usable.isEmpty()) Text("讀不到任何 APP 的動作，請稍後再開一次這頁。", color = C.warn, style = MaterialTheme.typography.bodyMedium)
-        WrapChips(usable.map { it.packageName to appName(it) }, cat?.packageName.orEmpty()) {
-            if (it != target) { target = it; action = ""; values.clear() }
+        if (usable.isEmpty()) Text("讀不到任何 APP 的動作，請按「讀取資料」。", color = C.warn, style = MaterialTheme.typography.bodyMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Dropdown(
+                usable.map { it.packageName to appName(it) }, cat?.packageName.orEmpty(), "選一個 APP", Modifier.weight(1f),
+            ) { if (it != target) { target = it; action = ""; values.clear(); loadNote = "" } }
+            Spacer(Modifier.size(8.dp))
+            OutlineButton(if (loading) "讀取中…" else "讀取資料", icon = Glyph.Refresh, enabled = !loading) {
+                loading = true
+                loadNote = ""
+                scope.launch {
+                    loadNote = runCatching { loadOptions(target) }.getOrElse { "讀取失敗：${it.message ?: it.javaClass.simpleName}" }
+                    loading = false
+                }
+            }
         }
+        if (loadNote.isNotBlank()) Text(loadNote, color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
 
         if (cat != null) {
-            Text("要做什麼", color = C.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
-            WrapChips(actions.map { it.name to "${it.title}（${riskLabel(it.risk)}）" }, action) {
+            Text("要做什麼（${actions.size} 個動作）", color = C.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+            Dropdown(actions.map { it.name to "${it.title}（${riskLabel(it.risk)}）・${it.name}" }, action, "選一個動作", Modifier.fillMaxWidth()) {
                 if (it != action) { action = it; values.clear() }
             }
         }
 
-        if (spec != null) {
+        if (spec != null && cat != null) {
             Text(spec.description, color = C.dim, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
             if (spec.risk == Risk.DESTRUCTIVE) {
                 Text("這個動作要確認：指令模式不會做，對話中說完會先問你。", color = C.warn, style = MaterialTheme.typography.bodyMedium)
@@ -217,14 +269,31 @@ private fun CommandEditor(
                 val type = p.optString("type", "string")
                 val label = "${p.optString("description").ifBlank { name }}（$name${if (name in required) "，必填" else "，可不填"}）"
                 val enum = p.optJSONArray("enum")?.let { a -> (0 until a.length()).map { a.optString(it) } }
+                val src = ParamOptions.sourceFor(cat, spec, name, p)
+                val opts = src?.let { optionCache["${cat.packageName}/${it.action}/$name"] }
                 Spacer(Modifier.height(8.dp))
-                if (enum != null && enum.isNotEmpty()) {
-                    Text(label, color = C.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(bottom = 6.dp))
-                    WrapChips(enum.map { it to it }, values[name].orEmpty()) { values[name] = it; error = "" }
-                } else if (type == "boolean") {
-                    ToggleRow(label, "", values[name] == "true") { values[name] = it.toString(); error = "" }
-                } else {
-                    Field(label, values[name].orEmpty(), { values[name] = it; error = "" })
+                when {
+                    enum != null && enum.isNotEmpty() -> {
+                        Text(label, color = C.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(bottom = 6.dp))
+                        Dropdown(listOf("" to "（不填）") + enum.map { it to it }, values[name].orEmpty(), "選一個", Modifier.fillMaxWidth()) { values[name] = it; error = "" }
+                    }
+                    type == "boolean" -> ToggleRow(label, "", values[name] == "true") { values[name] = it.toString(); error = "" }
+                    opts != null && opts.isNotEmpty() && manual[name] != true -> {
+                        Text(label, color = C.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(bottom = 6.dp))
+                        val items = listOf("" to "（不填）") + opts.map { it.value.toString() to it.label }
+                        Dropdown(items, values[name].orEmpty(), "選一個（共 ${opts.size} 個）", Modifier.fillMaxWidth()) { values[name] = it; error = "" }
+                        Text("改成自己輸入", color = C.accent, style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(top = 4.dp).clickable { manual[name] = true })
+                    }
+                    else -> {
+                        Field(label, values[name].orEmpty(), { values[name] = it; error = "" })
+                        when {
+                            src != null && opts == null -> Text("可以按上面的「讀取資料」，從${appName(cat)}讀出可選的值（${src.action}）", color = C.dim, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+                            src != null && opts != null && opts.isEmpty() -> Text("${appName(cat)}目前沒有可選的值，請自己輸入", color = C.dim, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+                            opts != null && manual[name] == true -> Text("改回從清單選", color = C.accent, style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(top = 4.dp).clickable { manual[name] = false })
+                        }
+                    }
                 }
             }
         }
@@ -267,28 +336,35 @@ private fun CommandEditor(
     }
 }
 
-/** 選項很多（語音總控有幾十個動作）時自動換行，不要擠成一長列橫向捲動 */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+/** 讀取資料的結果（APP/清單動作/參數 → 選項），留在記憶體裡；設定頁關掉再開要重新讀 */
+private val optionCache = androidx.compose.runtime.mutableStateMapOf<String, List<ParamOptions.Option>>()
+
+/** 下拉式選單：點了展開，選項多時可以捲動 */
 @Composable
-private fun WrapChips(items: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
-    androidx.compose.foundation.layout.FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items.forEach { (key, label) ->
-            val on = key == selected
-            Text(
-                label,
-                color = if (on) C.onAccent else C.textSoft,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
-                    .background(if (on) C.accent else C.surfaceHi)
-                    .border(1.dp, if (on) C.accent else C.borderHi, androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
-                    .clickable { onSelect(key) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
+private fun Dropdown(items: List<Pair<String, String>>, selected: String, hint: String, modifier: Modifier, onSelect: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val label = items.firstOrNull { it.first == selected && selected.isNotEmpty() }?.second ?: selected.ifEmpty { hint }
+    androidx.compose.foundation.layout.Box(modifier) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                .background(C.field)
+                .border(1.dp, C.borderHi, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                .clickable { open = true }
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, color = if (selected.isEmpty()) C.dim else C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text("▾", color = C.muted, style = MaterialTheme.typography.bodyLarge)
+        }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 420.dp)) {
+            items.forEach { (key, text) ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(text, color = if (key == selected) C.accent else C.text) },
+                    onClick = { open = false; onSelect(key) },
+                )
+            }
         }
     }
 }

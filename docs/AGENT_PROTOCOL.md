@@ -41,6 +41,11 @@
 
 - `name` 只用 `[a-z0-9_]`，格式 `<物件>_<動詞>`（alarm_create、photo_list）；每個 APP 至少要有一個查詢類動作 `*_list`
 - `params` 是 JSON Schema（type object、properties、required）
+- **參數可選值（選填，2026-12-06 起）**：參數的值要從 APP 現有資料挑（腳本名稱、清單、相簿）時，可以在那個參數加 `x-options`，告訴大腦用哪個**唯讀、沒有必填參數**的動作讀出可選的值：
+  `"name": {"type":"string", "description":"腳本名稱", "x-options": {"action":"script_list", "items":"scripts", "value":"name", "label":"name"}}`
+  - `items`：結果 data 裡陣列的欄位名（不寫＝第一個陣列）；`value`：要填進參數的欄位（不寫＝跟參數同名的欄位、name、title、id 依序找）；`label`：顯示用的欄位（不寫＝name、title）
+  - 不加也可以：大腦會照命名慣例找 `<參數名>_list`（album → album_list），或參數是 name／title／id 時找 `<動作的物件>_list`（script_run → script_list）；新增、改名類動作（add、create、rename…）的 name／title 不套用
+  - 用途：語音總控「設定 › 自訂語音指令」按「讀取資料」時，參數改成下拉選單。這是新增選填欄位，相容檢查不受影響，api 仍是 1
 - 逾時：預設 5 秒；要連網的動作可覆寫 `timeoutMs`，最多 30 秒
 
 ### risk
@@ -98,5 +103,6 @@
 4. 「可用／規劃中」狀態由 APP 在手機上即時偵測，**不用**為了 APP 實作完成而改說明書
 
 ## 8. 變更紀錄
+- 2026-12-06：參數可加選填的 `x-options`（可選值從哪個清單動作讀）；沒加時大腦依命名慣例找 `*_list`。api 仍是 1
 - 2026-10-18：新增「使用說明書必須收錄每個 APP 與動作」規則（第 2 節第 9 步、第 6、7 節）與每日收錄檢查；協定本身不變（仍是 api 1）
 - 2026-10-17 api 1／SDK 1：初版；加入 deprecated、相容規則、撰寫指南、相容檢查工具

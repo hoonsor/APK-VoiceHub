@@ -87,6 +87,7 @@ docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直�
 - `tw/hoonsor/log/HLog.java` 是 hoonsor-kit 模組檔，不要改；要改先改模組庫再 `kit-add.ps1 android-logkit <repo> -Update`
 - 新功能的排程觸發、服務啟停、播放開始／結束／被中斷、catch 到的例外都要 `HLog.i/w/e`；偵測紀錄（`VolumeGestureService.log`）已同步寫進 HLog，不要再加一套
 - 不把對話全文、行程內容全文寫進 Log（遮罩只擋固定樣式）
+- 1.1.0「傳給 Claude」：`HLog.upload` 寫進備份資料夾、只留 5 份；內建動作 `log_upload` 在主執行緒執行，所以用 `uploadAsync`（不要在主執行緒呼叫 `upload`）；電腦端用技能 hoonsor-applog（#抓Log）讀
 
 ## 絕對不要重踩的坑
 - Gradle 用 JDK 25 會失敗；中文路徑會讓 Gradle 出錯（程式碼放 `D:\dev\APK-VoiceHub`）

@@ -58,6 +58,7 @@ class BuiltinActions(private val context: Context) {
                 "command_mode_on" -> commandMode(true)
                 "command_mode_off" -> commandMode(false)
                 "command_mode_toggle" -> commandMode(!tw.hoonsor.voicehub.command.CommandMode.on.value)
+                "log_upload" -> logUpload()
                 else -> AgentResult.fail(AgentApi.NOT_FOUND, "沒有這個動作：$action")
             }
         } catch (e: ActivityNotFoundException) {
@@ -388,6 +389,12 @@ class BuiltinActions(private val context: Context) {
         return if (how == null) AgentResult.fail(AgentApi.UNAVAILABLE, "沒辦法從背景開啟指令模式：請打開語音總控的無障礙服務，或允許「顯示在其他應用程式上層」")
         // leavesApp：在對話裡開啟時，唸完就收起對話視窗，指令模式才會開始聽（對話畫面開著時麥克風讓給對話）
         else AgentResult.ok("已開啟指令模式", JSONObject().put("channel", how).put("leavesApp", true))
+    }
+
+    /** 內建動作在主執行緒執行，上傳（要讀 logcat、寫檔）放背景，不等結果 */
+    private fun logUpload(): AgentResult {
+        tw.hoonsor.log.HLog.uploadAsync(context, tw.hoonsor.log.HLog.REASON_VOICE, null)
+        return AgentResult.ok("好，正在把語音總控的 Log 傳上去，Dropsync 同步後電腦就看得到。")
     }
 
     private fun battery(): AgentResult {

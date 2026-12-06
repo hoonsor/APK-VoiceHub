@@ -156,6 +156,11 @@ object BuiltinCatalog {
             obj(),
             listOf("（手指鍵盤）同一個手勢開關指令模式"),
         ),
+        ActionSpec(
+            "log_upload", "傳 Log 給 Claude", "把語音總控自己的問題排查紀錄（Log）存到備份資料夾，Dropsync 同步後電腦上的 Claude 就能直接讀。其他 APP 的 Log 用那個 APP 自己的 log_upload。", Risk.REVERSIBLE,
+            obj(),
+            listOf("把語音總控的 Log 傳上去", "上傳 Log 給 Claude", "剛剛沒唸行程，把紀錄傳給電腦"),
+        ),
     )
 
     val DISPATCH_ACTIONS = setOf("dispatch_send", "dispatch_status")

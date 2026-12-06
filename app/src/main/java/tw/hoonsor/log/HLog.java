@@ -6,14 +6,20 @@ import android.app.ApplicationExitInfo;
 import android.app.NotificationManager;
 import android.app.usage.UsageStatsManager;
 import android.content.ClipData;
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.os.Process;
+import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -29,6 +35,7 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -56,6 +63,12 @@ import java.util.regex.Pattern;
  * 2. 程式各處 {@code HLog.i("Alarm", "排程 07:00")}、{@code HLog.e("Sync", "失敗", e)}
  * 3. AndroidManifest 登記 {@link HLogProvider}（分享用，見 README）
  * 4. 設定頁：{@link #statusText}、{@link #shareIntent}（分享面板）、{@link #writeReport}（配 ACTION_CREATE_DOCUMENT 存檔）、{@link #clear}
+ *
+ * 1.1.0「傳給 Claude」：{@link #upload} 把完整報告寫進備份資料夾（跟 android-auto-backup 同一個：自選資料夾或
+ * Documents/HoonsorBackup/&lt;APP&gt;/），由 Dropsync 同步到 Dropbox，電腦上的 Claude 直接讀，不用手動傳檔。
+ * - 檔名 &lt;APP&gt;-log-yyyyMMdd-HHmmss.txt，每個 APP 只留最近 {@link #UPLOAD_KEEP} 份（只刪自己的上傳檔，不碰備份檔）
+ * - 自動上傳（預設開，{@link #setAutoUpload}）：上次閃退／ANR 後下次啟動、距上次上傳超過 20 小時（每天一次），只在主行程
+ * - 設定頁：「傳給 Claude」按鈕 {@link #uploadAsync}、{@link #uploadStatusText}、自動上傳開關；語音動作 log_upload 呼叫 {@link #upload}
  */
 public final class HLog {
     private HLog() {}
@@ -101,7 +114,17 @@ public final class HLog {
         if (!first) return;
         installCrashHandler();
         i(TAG, "APP 啟動：" + versionText(c) + "，行程 " + Process.myPid() + processNameSuffix());
-        logNewExitReasons(c);
+        boolean abnormal = logNewExitReasons(c);
+        SharedPreferences p = prefs(c);
+        if (p.getBoolean("crashPending", false)) {
+            abnormal = true;
+            p.edit().remove("crashPending").apply();
+        }
+        maybeAutoUpload(c, abnormal);
+    }
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
     /** debug 時方便用 adb logcat 看；預設開。正式版要關掉可在 init 後呼叫 */
@@ -186,15 +209,22 @@ public final class HLog {
                 try {
                     // 直接同步寫，不經背景執行緒：行程馬上就要結束
                     append(formatLine(System.currentTimeMillis(), 'E', th.getName(), "Crash", "APP 當掉（未捕捉的例外）\n" + stackText(ex)));
+                    // 下次啟動自動上傳 Log（commit 同步寫：行程馬上就要結束）
+                    Context c = app;
+                    if (c != null) prefs(c).edit().putBoolean("crashPending", true).commit();
                 } catch (Throwable ignored) { }
                 if (prev != null) prev.uncaughtException(th, ex);
             }
         });
     }
 
-    /** Android 11+：把上次啟動以後新增的「行程結束原因」寫進 Log（被系統殺、當掉、ANR、使用者強制停止…） */
-    private static void logNewExitReasons(Context c) {
-        if (Build.VERSION.SDK_INT < 30) return;
+    /**
+     * Android 11+：把上次啟動以後新增的「行程結束原因」寫進 Log（被系統殺、當掉、ANR、使用者強制停止…）。
+     * 回傳其中有沒有當掉或 ANR（要自動上傳）。
+     */
+    private static boolean logNewExitReasons(Context c) {
+        if (Build.VERSION.SDK_INT < 30) return false;
+        boolean abnormal = false;
         try {
             ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
             List<ApplicationExitInfo> list = am.getHistoricalProcessExitReasons(c.getPackageName(), 0, 10);
@@ -205,6 +235,7 @@ public final class HLog {
                 ApplicationExitInfo x = list.get(k);
                 if (x.getTimestamp() <= seen) continue;
                 newest = Math.max(newest, x.getTimestamp());
+                if (isAbnormalExit(x.getReason())) abnormal = true;
                 char lv = x.getReason() == ApplicationExitInfo.REASON_CRASH || x.getReason() == ApplicationExitInfo.REASON_ANR
                         || x.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE || x.getReason() == ApplicationExitInfo.REASON_LOW_MEMORY ? 'W' : 'I';
                 log(lv, TAG, "上次結束：" + exitText(x), null);
@@ -213,6 +244,7 @@ public final class HLog {
         } catch (Throwable t) {
             w(TAG, "讀不到結束原因：" + t);
         }
+        return abnormal;
     }
 
     // ---------------- 匯出 ----------------
@@ -249,11 +281,16 @@ public final class HLog {
 
     /** 把完整報告寫進 out（UTF-8 純文字）；在背景執行緒呼叫。存檔用 ACTION_CREATE_DOCUMENT 拿到的 Uri 開 OutputStream 傳進來 */
     public static void writeReport(Context context, OutputStream out) throws Exception {
+        writeReport(context, out, null);
+    }
+
+    /** 同上；reason（上傳原因，例如 {@link #REASON_MANUAL}）會寫在檔頭，null 表示一般匯出 */
+    public static void writeReport(Context context, OutputStream out, String reason) throws Exception {
         Context c = context.getApplicationContext();
-        i(TAG, "匯出 Log");
+        i(TAG, reason == null ? "匯出 Log" : "上傳 Log（" + reason + "）");
         flush();
         Writer w = new OutputStreamWriter(out, StandardCharsets.UTF_8);
-        w.write(mask(header(c)));
+        w.write(mask(header(c, reason)));
         w.write("\n");
         List<Section> secs;
         synchronized (SECTIONS) { secs = new ArrayList<>(SECTIONS); }
@@ -315,6 +352,217 @@ public final class HLog {
         return chooser;
     }
 
+    // ---------------- 傳給 Claude（1.1.0） ----------------
+
+    public static final String REASON_MANUAL = "手動按「傳給 Claude」";
+    public static final String REASON_DAILY = "每日自動";
+    public static final String REASON_CRASH = "閃退或沒有回應後自動";
+    public static final String REASON_VOICE = "語音指令";
+    /** 每個 APP 在上傳資料夾只留最近幾份 */
+    public static final int UPLOAD_KEEP = 5;
+    static final long DAILY_MS = 20L * 60 * 60 * 1000;
+    static final long CRASH_GAP_MS = 10L * 60 * 1000;
+    /** 跟 android-auto-backup 共用：預設資料夾與自選資料夾的設定（不 import 該模組，沒裝也能用） */
+    public static final String ROOT = "Documents/HoonsorBackup/";
+    private static final String BACKUP_PREFS = "hoonsor_autobackup";
+
+    public interface UploadCallback {
+        /** 背景執行緒回呼；成功時 error 是 null */
+        void onDone(String fileName, String error);
+    }
+
+    public static boolean isAutoUpload(Context c) {
+        return prefs(c).getBoolean("autoUpload", true);
+    }
+
+    /** 自動上傳開關（每天一次＋閃退後）；預設開 */
+    public static void setAutoUpload(Context c, boolean on) {
+        prefs(c).edit().putBoolean("autoUpload", on).apply();
+        i(TAG, "自動上傳 Log：" + (on ? "開" : "關"));
+    }
+
+    /** 上傳到哪裡（設定頁說明用）：跟每日備份同一個資料夾 */
+    public static String uploadFolderLabel(Context c) {
+        Uri tree = customTree(c);
+        return tree == null ? ROOT + appName + "/" : treeLabel(DocumentsContract.getTreeDocumentId(tree));
+    }
+
+    /** 設定頁的一行狀態：上次上傳時間與原因、上次失敗原因 */
+    public static String uploadStatusText(Context c) {
+        SharedPreferences p = prefs(c);
+        long at = p.getLong("uploadAt", 0L);
+        String s = at == 0 ? "還沒上傳過"
+                : "上次上傳：" + new SimpleDateFormat("M/d HH:mm", Locale.TAIWAN).format(new Date(at)) + "（" + p.getString("uploadReason", "") + "）";
+        String err = p.getString("uploadError", null);
+        return err == null ? s : s + "；上次失敗：" + err;
+    }
+
+    /** 「傳給 Claude」按鈕：背景上傳，done 在背景執行緒回呼 */
+    public static void uploadAsync(Context context, final String reason, final UploadCallback done) {
+        final Context c = context.getApplicationContext();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String name = null, err = null;
+                try { name = upload(c, reason); } catch (Throwable t) { err = t.getMessage() == null ? t.toString() : t.getMessage(); }
+                if (done != null) done.onDone(name, err);
+            }
+        }, "hlog-upload").start();
+    }
+
+    /**
+     * 把完整報告寫進上傳資料夾，回傳檔名；在背景執行緒呼叫（語音動作可直接呼叫，約 1～2 秒）。
+     * 自選資料夾寫不進去（權限被收回、資料夾被刪）就改存預設資料夾，並記在 Log。
+     */
+    public static synchronized String upload(Context context, String reason) throws Exception {
+        Context c = context.getApplicationContext();
+        if (app == null) app = c;
+        String why = reason == null ? REASON_MANUAL : reason;
+        File tmp = new File(c.getCacheDir(), "hlog-upload.tmp");
+        try {
+            if (Build.VERSION.SDK_INT < 29) throw new IllegalStateException("需要 Android 10 以上");
+            try (OutputStream out = new FileOutputStream(tmp)) {
+                writeReport(c, out, why);
+            }
+            String name = uploadName(appName, new Date());
+            String where = null;
+            Uri tree = customTree(c);
+            if (tree != null) {
+                try {
+                    writeTree(c, tree, name, tmp);
+                    pruneTree(c, tree);
+                    where = treeLabel(DocumentsContract.getTreeDocumentId(tree));
+                } catch (Exception e) {
+                    w(TAG, "自選資料夾寫不進去，改存預設資料夾：" + e);
+                }
+            }
+            if (where == null) {
+                writeDefault(c, name, tmp);
+                pruneDefault(c);
+                where = ROOT + appName + "/";
+            }
+            prefs(c).edit().putLong("uploadAt", System.currentTimeMillis()).putString("uploadReason", why)
+                    .putString("uploadName", name).remove("uploadError").apply();
+            i(TAG, "已上傳 Log：" + name + "（" + why + "，" + sizeText(tmp.length()) + "）→ " + where);
+            return name;
+        } catch (Exception e) {
+            String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            prefs(c).edit().putString("uploadError", msg).apply();
+            e(TAG, "上傳 Log 失敗（" + why + "）", e);
+            throw e;
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+        }
+    }
+
+    private static void maybeAutoUpload(final Context c, boolean abnormal) {
+        try {
+            if (Build.VERSION.SDK_INT < 29 || !isAutoUpload(c) || !isMainProcess(c)) return;
+            SharedPreferences p = prefs(c);
+            final String reason = autoReason(System.currentTimeMillis(), p.getLong("uploadAt", 0L), p.getLong("crashUploadAt", 0L), abnormal);
+            if (reason == null) return;
+            final long delay = REASON_CRASH.equals(reason) ? 5000L : 30000L;
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    try { Thread.sleep(delay); } catch (InterruptedException ignored) { }
+                    try {
+                        upload(c, reason);
+                        if (REASON_CRASH.equals(reason)) prefs(c).edit().putLong("crashUploadAt", System.currentTimeMillis()).apply();
+                    } catch (Throwable ignored) {
+                        // upload 已記錄失敗原因
+                    }
+                }
+            }, "hlog-auto-upload").start();
+        } catch (Throwable t) {
+            w(TAG, "自動上傳排程失敗：" + t);
+        }
+    }
+
+    private static boolean isMainProcess(Context c) {
+        if (Build.VERSION.SDK_INT < 28) return true;
+        try { return c.getPackageName().equals(android.app.Application.getProcessName()); } catch (Throwable t) { return true; }
+    }
+
+    private static Uri customTree(Context c) {
+        String u = c.getApplicationContext().getSharedPreferences(BACKUP_PREFS, Context.MODE_PRIVATE).getString("folderUri", null);
+        return u == null ? null : Uri.parse(u);
+    }
+
+    private static void copy(File from, OutputStream out) throws Exception {
+        try (InputStream in = new FileInputStream(from)) {
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        }
+    }
+
+    private static void writeTree(Context c, Uri tree, String name, File tmp) throws Exception {
+        ContentResolver cr = c.getContentResolver();
+        Uri dir = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        Uri doc = DocumentsContract.createDocument(cr, dir, "text/plain", name);
+        if (doc == null) throw new IllegalStateException("無法在自選資料夾建立檔案");
+        try (OutputStream out = cr.openOutputStream(doc, "w")) {
+            if (out == null) throw new IllegalStateException("無法寫入");
+            copy(tmp, out);
+        } catch (Exception e) {
+            try { DocumentsContract.deleteDocument(cr, doc); } catch (Exception ignored) { }
+            throw e;
+        }
+    }
+
+    private static void pruneTree(Context c, Uri tree) {
+        ContentResolver cr = c.getContentResolver();
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        List<String> names = new ArrayList<>();
+        List<String> ids = new ArrayList<>();
+        try (Cursor cur = cr.query(children, new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            if (cur == null) return;
+            while (cur.moveToNext()) { ids.add(cur.getString(0)); names.add(cur.getString(1)); }
+        } catch (Exception ignored) { return; }
+        for (String old : uploadsToDelete(names, appName, UPLOAD_KEEP)) {
+            try { DocumentsContract.deleteDocument(cr, DocumentsContract.buildDocumentUriUsingTree(tree, ids.get(names.indexOf(old)))); } catch (Exception ignored) { }
+        }
+    }
+
+    private static Uri collection() {
+        return MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+    }
+
+    private static void writeDefault(Context c, String name, File tmp) throws Exception {
+        ContentResolver cr = c.getContentResolver();
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        v.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, ROOT + appName + "/");
+        v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri uri = cr.insert(collection(), v);
+        if (uri == null) throw new IllegalStateException("無法在 " + ROOT + appName + "/ 建立檔案");
+        try (OutputStream out = cr.openOutputStream(uri)) {
+            if (out == null) throw new IllegalStateException("無法寫入");
+            copy(tmp, out);
+        } catch (Exception e) {
+            cr.delete(uri, null, null);
+            throw e;
+        }
+        ContentValues done = new ContentValues();
+        done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        cr.update(uri, done, null, null);
+    }
+
+    private static void pruneDefault(Context c) {
+        ContentResolver cr = c.getContentResolver();
+        List<String> names = new ArrayList<>();
+        List<Long> ids = new ArrayList<>();
+        try (Cursor cur = cr.query(collection(), new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME},
+                MediaStore.MediaColumns.RELATIVE_PATH + "=?", new String[]{ROOT + appName + "/"}, null)) {
+            if (cur == null) return;
+            while (cur.moveToNext()) { ids.add(cur.getLong(0)); names.add(cur.getString(1)); }
+        } catch (Exception ignored) { return; }
+        for (String old : uploadsToDelete(names, appName, UPLOAD_KEEP)) {
+            try { cr.delete(ContentUris.withAppendedId(collection(), ids.get(names.indexOf(old))), null, null); } catch (Exception ignored) { }
+        }
+    }
+
     private static void deleteExports(Context c) {
         File[] old = new File(c.getCacheDir(), EXPORT_DIR).listFiles();
         if (old != null) for (File f : old) f.delete();
@@ -339,11 +587,12 @@ public final class HLog {
         }
     }
 
-    private static String header(Context c) {
+    private static String header(Context c, String reason) {
         StringBuilder sb = new StringBuilder();
         SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US);
         sb.append("===== ").append(appName).append(" Log 匯出 =====\n");
         sb.append("匯出時間：").append(f.format(new Date())).append("（").append(TimeZone.getDefault().getID()).append("）\n");
+        if (reason != null) sb.append("上傳原因：").append(reason).append('\n');
         sb.append("APP：").append(c.getPackageName()).append(" ").append(versionText(c)).append('\n');
         sb.append("裝置：").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append("（").append(Build.DEVICE).append("）\n");
         sb.append("Android：").append(Build.VERSION.RELEASE).append("（API ").append(Build.VERSION.SDK_INT).append("），ROM ").append(Build.DISPLAY).append('\n');
@@ -455,6 +704,47 @@ public final class HLog {
     /** 匯出檔名格式，HLogProvider 只開放符合的檔 */
     public static boolean isExportName(String name) {
         return name != null && name.matches("[A-Za-z0-9-]+-log-\\d{8}-\\d{4}\\.txt");
+    }
+
+    /** 上傳檔名：VoiceHub-LAB-log-20261206-073105.txt（到秒，同一分鐘上傳兩次也不撞名） */
+    public static String uploadName(String app, Date when) {
+        return app + "-log-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(when) + ".txt";
+    }
+
+    /** 這個 APP 的上傳檔（"VoiceHub" 不會吃到 "VoiceHub-LAB" 的檔，也不碰備份檔） */
+    public static boolean isUploadName(String name, String app) {
+        return name != null && name.matches(Pattern.quote(app) + "-log-\\d{8}-\\d{6}( ?\\(\\d+\\))?\\.txt");
+    }
+
+    /** 要刪掉的舊上傳檔：依檔名（就是時間）新到舊，超過 keep 份的刪掉 */
+    public static List<String> uploadsToDelete(List<String> names, String app, int keep) {
+        List<String> mine = new ArrayList<>();
+        for (String n : names) if (isUploadName(n, app)) mine.add(n);
+        Collections.sort(mine, Collections.reverseOrder());
+        return mine.size() <= keep ? new ArrayList<String>() : new ArrayList<>(mine.subList(keep, mine.size()));
+    }
+
+    /** 自動上傳的原因；不用上傳回 null。閃退後（10 分鐘內只傳一次）優先，其次距上次上傳超過 20 小時 */
+    public static String autoReason(long now, long lastUpload, long lastCrashUpload, boolean abnormal) {
+        if (abnormal && now - lastCrashUpload >= CRASH_GAP_MS) return REASON_CRASH;
+        if (now - lastUpload >= DAILY_MS || now < lastUpload) return REASON_DAILY;
+        return null;
+    }
+
+    /** 當掉、原生當掉、ANR 算「異常結束」（被系統省電殺掉不算，太常發生） */
+    public static boolean isAbnormalExit(int reason) {
+        return reason == 4 || reason == 5 || reason == 6;
+    }
+
+    /** "primary:Dropbox/備份" → "內部儲存空間/Dropbox/備份/" */
+    public static String treeLabel(String treeDocId) {
+        if (treeDocId == null) return "";
+        int i = treeDocId.indexOf(':');
+        String vol = i < 0 ? "" : treeDocId.substring(0, i);
+        String path = i < 0 ? treeDocId : treeDocId.substring(i + 1);
+        String root = vol.equals("primary") ? "內部儲存空間" : vol;
+        String out = path.isEmpty() ? root : (root.isEmpty() ? path : root + "/" + path);
+        return out.endsWith("/") ? out : out + "/";
     }
 
     public static String sizeText(long bytes) {

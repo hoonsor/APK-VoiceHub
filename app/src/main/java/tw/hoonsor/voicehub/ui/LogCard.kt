@@ -35,6 +35,8 @@ fun LogCard() {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
     var busy by remember { mutableStateOf(false) }
     val status = remember(tick, busy) { HLog.statusText(ctx) }
+    var auto by remember { mutableStateOf(HLog.isAutoUpload(ctx)) }
+    val upload = remember(tick, busy) { HLog.uploadStatusText(ctx) + "\n上傳到：" + HLog.uploadFolderLabel(ctx) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         busy = true
@@ -48,7 +50,17 @@ fun LogCard() {
         )
         Text(status, color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlineButton(if (busy) "整理中…" else "分享 Log", primary = true, enabled = !busy) {
+            OutlineButton(if (busy) "整理中…" else "傳給 Claude", primary = true, enabled = !busy) {
+                busy = true
+                HLog.uploadAsync(ctx, HLog.REASON_MANUAL) { name, err ->
+                    (ctx as? Activity)?.runOnUiThread {
+                        busy = false
+                        tick++
+                        Toast.makeText(ctx, if (err == null) "已存成 $name，Dropsync 同步後 Claude 就能讀" else "上傳失敗：$err", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            OutlineButton("分享 Log", enabled = !busy) {
                 busy = true
                 background(ctx, { c ->
                     val intent = HLog.shareIntent(c)
@@ -62,6 +74,12 @@ fun LogCard() {
                 tick++
             }
         }
+        Text(upload, color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+        ToggleRow(
+            "自動傳給 Claude",
+            "每天一次，閃退或沒有回應後下次打開也會自動傳。存在跟每日備份同一個資料夾，只留最近 ${HLog.UPLOAD_KEEP} 份。",
+            auto,
+        ) { auto = it; HLog.setAutoUpload(ctx, it) }
     }
 }
 

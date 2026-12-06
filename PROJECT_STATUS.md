@@ -1,6 +1,6 @@
 # PROJECT_STATUS — 語音總控（APK-VoiceHub）
 
-- 目前版本：v0.22.0（main 推送後由 CI 發佈 latest；使用說明書已在模擬器驗證）
+- 目前版本：v0.23.0（main 推送後由 CI 發佈 latest；使用說明書已在模擬器驗證）
 - 程式碼：`D:dev\APK-VoiceHub`；專案資料夾 `D:\01-Project\42-語音總控制APP`（CODE_LOCATION.txt 指過來）
 - 套件：`tw.hoonsor.voicehub`（LAB：`tw.hoonsor.voicehub.lab`）
 
@@ -30,6 +30,7 @@
 ## 版本歷程
 | 版本 | 日期 | commit | 變更 | 為什麼 |
 |---|---|---|---|---|
+| v0.23.0 | 2026-12-06 | （本次） | 「傳給 Claude」：android-logkit 1.1.0，問題排查紀錄加主要按鈕「傳給 Claude」（報告寫進備份資料夾 `<App>-log-yyyyMMdd-HHmmss.txt`、只留 5 份，Dropsync 同步後電腦用 `#抓Log` 讀）、上次上傳狀態與資料夾、「自動傳給 Claude」開關（每天一次＋閃退／ANR 後下次啟動）；內建語音動作 `log_upload`（主執行緒所以用 uploadAsync）；說明書加一節（HLogTest 13 項） | 倬：省掉「手機匯出 → 傳電腦 → 貼給 Claude」，在專案對話裡直接抓最新 Log |
 | v0.22.0 | 2026-12-05 | （本次） | 新增「設定 › 問題排查紀錄」（hoonsor-kit android-logkit 1.0.0，`tw/hoonsor/log/HLog.java`）：寫到 files/hlog/（256 KB×4 輪替），每行含毫秒時間、等級、執行緒、標籤，寫入前遮罩身分證／手機／市話／Email／API key；自動記 APP 啟動、上次行程結束原因（ApplicationExitInfo）、未捕捉例外；「分享 Log」（自帶唯讀 HLogProvider）／「存成檔案」／「清除」，匯出檔含版本、裝置、電池最佳化、待機分組、精準鬧鐘、系統下一個鬧鐘、通知、最近結束原因、logcat。偵測紀錄（含每日行程、指令模式）每筆同時寫進 HLog；音量鍵待命、無障礙、指令模式服務啟停寫入；AutoBackup 1.1.0 的 logger 記排程觸發、成功、沿用、失敗（HLogTest 8 項） | 倬：每日行程 7 點沒唸，懷疑被同時響的鬧鐘中斷，但沒有紀錄可查；要每個 APP 都能匯出 Log 給 AI 排查 |
 | v0.21.2 | 2026-12-05 | （本次） | 每日行程播報遇到鬧鐘同時響：開始唸前先看有沒有別的 APP 在播鬧鐘或來電鈴聲（activePlaybackConfigurations 的 USAGE_ALARM／NOTIFICATION_RINGTONE），有就等它停（最多 10 分鐘）再過 3 秒才唸；音訊焦點改成暫時獨占（GAIN_TRANSIENT），唸到一半被搶走（貪睡再響、來電）就停下，等對方結束後從頭重唸（最多 2 次）；服務逾時 5 → 18 分鐘；每一步（觸發、讀到幾個行程與天氣、等鬧鐘、焦點、開始、唸完幾秒、被打斷、失敗原因、下一次排程）都寫進 設定 › 偵測紀錄（CalendarBriefTest.waitsForOtherAlarm） | 倬：12/4 早上 7 點該唸今明兩天行程與天氣卻沒唸，當時鬧鐘 APP 正在響 |
 | v0.21.1 | 2026-12-03 | （本次） | 對話中說「開啟／關閉指令模式」改在手機上直接判斷、不問 AI（CommandRules.modeSwitchCommand：短句、排除問句與「然後／順便」連句；說法加「浮動指令」「切換到指令模式」「指令模式打開」）；開啟成功回 leavesApp，唸完自動收起對話視窗讓指令模式開始聽；指令模式中的關閉也改用同一個保守判斷（旁人問「怎麼關指令模式」不會關掉）（CommandRulesTest.localModeSwitchInConversation） | 倬：在對話裡用說的開指令模式，原本要經過 AI，改成手機上直接判斷 |
@@ -132,6 +133,9 @@
 
 54. [ ] 設定 › 問題排查紀錄 → 狀態顯示「目前約 N KB，從 … 開始」；按「分享 Log」→ 分享面板出現 VoiceHub-log-日期.txt，分享到 LINE 或雲端硬碟後打開，開頭有版本、手機型號、背景限制，後面有 APP Log
 55. [ ] 同一張卡按「存成檔案」→ 系統存檔畫面，存到下載資料夾後用檔案管理打開看得到內容；按「清除」→ 狀態變「還沒有紀錄」（模擬器的存檔畫面會讓 System UI 當掉，所以留給實機）
+57. [ ] 設定 › 問題排查紀錄 按「傳給 Claude」→ Toast「已存成 VoiceHub-log-…txt」，備份資料夾出現檔案；Dropsync 同步後在電腦說「#抓Log」能抓到同一份
+58. [ ] 對語音總控說「把語音總控的 Log 傳上去」→ 唸「好，正在把語音總控的 Log 傳上去…」，備份資料夾多一份（原因「語音指令」）
+59. [ ] 每天第一次開啟（或背景工作啟動）約 30 秒後自動多一份「每日自動」；閃退後再開約 5 秒自動多一份「閃退或沒有回應後自動」
 56. [ ] 隔天早上每日行程播報後（不管有沒有唸）匯出 Log → 有「[每日行程]」那幾行與鬧鐘 APP 的時間可以對照（鬧鐘 APP v0.15.0 起也有 Log）
 
 ## 已知問題
@@ -152,6 +156,16 @@
 - [x] APP 內 Log 與匯出｜app/src/main/java/tw/hoonsor/log/｜所有自建 APP 都要 → 已回收為 android-logkit@1.0.0（2026-12-05）
 
 ## 交接紀錄
+
+### 2026-12-06／電腦 A（v0.23.0 傳給 Claude）
+- 完成：android-logkit 1.1.0（上傳、自動上傳、純邏輯測試）在本 APP 先做；LogCard 加按鈕／狀態／開關；內建動作 log_upload＋manifest＋說明書；同一輪其他 APP 由子代理升級；電腦端技能 hoonsor-applog（#抓Log，`D:-Project!-Claude設定備份\skills\hoonsor-applog`）
+- 模擬器驗證（VHTest，API 37）：首次啟動 30 秒後「每日自動」上傳；`am crash` 後重開 5 秒「閃退後自動」上傳且含堆疊；測試台執行 log_upload 寫檔（原因「語音指令」）；按鈕連按 4 次後只留 5 份、備份 json 沒被刪；#抓Log 腳本讀得到並用檔頭時區算時差
+- 決定＋原因：①上傳到「備份資料夾」而非另設資料夾：倬已用 Dropsync 同步備份，不用新設定；②APP 不接 Dropbox／雲端 API：沿用「不接雲端 SDK、不做 OAuth」；③閃退只算 CRASH／CRASH_NATIVE／ANR，ColorOS 省電殺（OTHER／SIGNALED）太常發生不算；④檔名到秒，避免同一分鐘撞名
+- 放棄＋原因：Supabase Storage（每個 APP 要內建金鑰、免費專案額度已滿）、Google 雲端硬碟（要 OAuth）
+- 未完成：實機 57～59；語音實際講（模擬器沒 AI 金鑰，改用測試台驗）
+- 下一步：倬把各 APP 的備份資料夾都選成 Dropsync 同步的資料夾
+- 環境注意：無新環境變數
+
 
 ### 2026-12-05／電腦 A（v0.22.0 問題排查紀錄）
 - 完成：android-logkit（HLog、HLogProvider、HLogTest）在本 APP 先做、模擬器驗證後收進模組庫；設定頁 LogCard；偵測紀錄轉寫 HLog；服務啟停記錄；AutoBackup 1.1.0（logger、不用 lambda）收回模組庫；同一輪其他 11 個 APP 也裝了兩個模組

@@ -72,4 +72,50 @@ class HLogTest {
         assertTrue(s.lines().size <= 61)
         Date() // 保持 import
     }
+
+    // ---------- 1.1.0 傳給 Claude ----------
+
+    @Test fun uploadNameHasSecondsAndIsRecognised() {
+        val cal = Calendar.getInstance().apply { set(2026, 11, 6, 7, 31, 5) }
+        val n = HLog.uploadName("VoiceHub-LAB", cal.time)
+        assertEquals("VoiceHub-LAB-log-20261206-073105.txt", n)
+        assertTrue(HLog.isUploadName(n, "VoiceHub-LAB"))
+        assertTrue(HLog.isUploadName("VoiceHub-LAB-log-20261206-073105 (1).txt", "VoiceHub-LAB"))
+    }
+
+    @Test fun uploadPruneNeverTouchesOtherAppsBackupsOrManualExports() {
+        val names = listOf(
+            "VoiceHub-log-20261201-070000.txt", "VoiceHub-log-20261202-070000.txt", "VoiceHub-log-20261203-070000.txt",
+            "VoiceHub-log-20261204-070000.txt", "VoiceHub-log-20261205-070000.txt", "VoiceHub-log-20261206-070000.txt",
+            "VoiceHub-log-20261206-080000.txt",
+            "VoiceHub-LAB-log-20261101-070000.txt",   // LAB 版的檔
+            "VoiceHub-20261101-0700.json",            // 每日備份
+            "VoiceHub-log-20261101-0700.txt",         // 手動存成檔案（分鐘格式）
+            "TapStrap-backup-20261101-0700.zip",
+        )
+        assertEquals(listOf("VoiceHub-log-20261202-070000.txt", "VoiceHub-log-20261201-070000.txt"),
+            HLog.uploadsToDelete(names, "VoiceHub", 5))
+        assertEquals(listOf<String>(), HLog.uploadsToDelete(names, "VoiceHub-LAB", 5))
+    }
+
+    @Test fun autoReasonDailyAndAfterCrash() {
+        val h = 60L * 60 * 1000
+        val now = 1_000L * h
+        assertEquals(HLog.REASON_DAILY, HLog.autoReason(now, 0, 0, false))        // 從沒上傳過
+        assertEquals(null, HLog.autoReason(now, now - 2 * h, 0, false))            // 2 小時前傳過
+        assertEquals(HLog.REASON_DAILY, HLog.autoReason(now, now - 21 * h, 0, false))
+        assertEquals(HLog.REASON_CRASH, HLog.autoReason(now, now - 1 * h, 0, true)) // 閃退優先
+        assertEquals(null, HLog.autoReason(now, now - 1 * h, now - 60_000, true))  // 10 分鐘內閃退已傳過
+        assertEquals(HLog.REASON_DAILY, HLog.autoReason(now, now + h, 0, false))   // 時鐘被調回去
+    }
+
+    @Test fun onlyCrashNativeCrashAndAnrCountAsAbnormal() {
+        assertTrue(HLog.isAbnormalExit(4)); assertTrue(HLog.isAbnormalExit(5)); assertTrue(HLog.isAbnormalExit(6))
+        assertFalse(HLog.isAbnormalExit(13)); assertFalse(HLog.isAbnormalExit(2)); assertFalse(HLog.isAbnormalExit(10))
+    }
+
+    @Test fun treeLabelReadable() {
+        assertEquals("內部儲存空間/Dropsync/", HLog.treeLabel("primary:Dropsync"))
+        assertEquals("內部儲存空間/", HLog.treeLabel("primary:"))
+    }
 }

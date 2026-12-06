@@ -267,26 +267,55 @@ class BuiltinActions(private val context: Context) {
         }
         val max = am.getStreamMaxVolume(type)
         val before = am.getStreamVolume(type)
-        val target = (max * percent.coerceIn(0, 100) / 100.0).let { Math.round(it).toInt() }
+        val target = VolumeSteps.target(max, percent)
         val name = mapOf("media" to "媒體", "ring" to "鈴聲", "alarm" to "鬧鐘", "notification" to "通知")[stream] ?: "媒體"
-        runCatching { am.setStreamVolume(type, target, AudioManager.FLAG_SHOW_UI) }
+        val out = outputName(am)
+        // 自己調音量的變化不能被當成音量鍵手勢（連續調高會誤叫出語音總控）
+        VolumeGestureService.ignoreSelfAdjust(3_000)
+        runCatching { am.setStreamVolume(type, target, 0) }
             .onFailure { return AgentResult.fail(AgentApi.INTERNAL, "系統不允許調整${name}音量（${it.javaClass.simpleName}）") }
-        // 系統可能不照做（耳機的安全音量上限、勿擾、藍牙絕對音量），讀回來確認，不要謊報成功
-        val after = am.getStreamVolume(type)
-        if (after != target) {
-            val now = if (max == 0) 0 else after * 100 / max
+        var after = am.getStreamVolume(type)
+        var how = "直接設定"
+        // ColorOS 接藍牙耳機時會不理會直接設定（2026-12-06 倬實機：停在 21%），改成像按音量鍵一樣一格一格調
+        if (!VolumeSteps.closeEnough(after, target, max)) {
+            how = "一格一格調"
+            val dir = if (target > after) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+            var stuck = 0
+            for (i in 0 until VolumeSteps.MAX_STEPS) {
+                val prev = after
+                runCatching { am.adjustStreamVolume(type, dir, 0) }
+                after = am.getStreamVolume(type)
+                if (VolumeSteps.reached(after, target, dir > 0)) break
+                if (after == prev) { if (++stuck >= 2) break } else stuck = 0
+            }
+        }
+        // 顯示系統音量條，讓倬看得到結果
+        runCatching { am.adjustStreamVolume(type, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI) }
+        val now = if (max == 0) 0 else after * 100 / max
+        VolumeGestureService.log("[音量] ${name}調到 $percent%：最大 $max、原本 $before、目標 $target、結果 $after（$how，輸出：$out，固定音量：${am.isVolumeFixed}）")
+        if (!VolumeSteps.closeEnough(after, target, max)) {
             return AgentResult.fail(
                 AgentApi.INTERNAL,
-                if (after == before) "${name}音量沒有變（還是 $now%），系統沒有套用；接著耳機時，Android 會擋下超過安全音量的調高，請用音量鍵調"
-                else "${name}音量只調到 $now%，系統沒有完全套用（目標 $percent%）",
+                if (after == before) "${name}音量沒有變（還是 $now%，輸出到$out），系統不接受調整，請用音量鍵調"
+                else "${name}音量只調到 $now%，系統沒有完全套用（目標 $percent%，輸出到$out）",
             )
         }
         return AgentResult.ok(
-            "${name}音量已調到 $percent%",
+            "${name}音量已調到 $now%",
             undo = JSONObject().put("action", "volume_set")
                 .put("params", JSONObject().put("stream", stream).put("percent", if (max == 0) 0 else before * 100 / max)),
         )
     }
+
+    /** 媒體聲音現在從哪裡出來（藍牙、耳機、喇叭），寫進紀錄方便排查 */
+    private fun outputName(am: AudioManager): String = runCatching {
+        val types = if (android.os.Build.VERSION.SDK_INT >= 33) {
+            am.getAudioDevicesForAttributes(
+                android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).build(),
+            ).map { it.type }
+        } else emptyList()
+        VolumeSteps.outputLabel(types)
+    }.getOrDefault("不明")
 
     private fun mediaControl(cmd: String): AgentResult {
         val am = context.getSystemService(AudioManager::class.java)

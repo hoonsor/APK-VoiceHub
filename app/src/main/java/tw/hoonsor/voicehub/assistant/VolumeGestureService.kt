@@ -59,7 +59,7 @@ class VolumeGestureCore(private val ctx: Context, private val source: String) {
             val before = intent.getIntExtra(EXTRA_PREV, -1)
             if (after < 0 || before < 0 || after == before) return
             val now = SystemClock.elapsedRealtime()
-            if (now < ignoreUntil || now - lastKeyAt < 700) {
+            if (now < ignoreUntil || now < VolumeGestureService.selfAdjustUntil || now - lastKeyAt < 700) {
                 detector.sync(after)
                 return
             }
@@ -88,7 +88,7 @@ class VolumeGestureCore(private val ctx: Context, private val source: String) {
     fun onKey(dir: Int, eventTime: Long) {
         if (!enabled) return
         val now = SystemClock.elapsedRealtime()
-        if (now < ignoreUntil) return
+        if (now < ignoreUntil || now < VolumeGestureService.selfAdjustUntil) return
         lastKeyAt = now
         // 換算成 elapsedRealtime，跟廣播用同一把尺
         val at = now - (SystemClock.uptimeMillis() - eventTime)
@@ -208,6 +208,13 @@ class VolumeGestureService : Service() {
         }
 
         fun clearLog() { logFlow.value = emptyList() }
+
+        /**
+         * 語音總控自己調音量（例如「音量調到 30」一格一格調）時，這段時間的音量變化不當成音量鍵手勢，
+         * 否則連續調高會被誤判成「叫出語音總控」的按法。用 elapsedRealtime。
+         */
+        @Volatile var selfAdjustUntil = 0L
+        fun ignoreSelfAdjust(ms: Long) { selfAdjustUntil = SystemClock.elapsedRealtime() + ms }
 
         private fun openAssistant(ctx: Context) = PendingIntent.getActivity(
             ctx, 0, Intent(ctx, AssistantActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

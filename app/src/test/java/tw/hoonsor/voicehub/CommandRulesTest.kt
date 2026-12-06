@@ -77,4 +77,14 @@ class CommandRulesTest {
         assertEquals(CommandEngine.ONLINE_FIRST, CommandEngine.of(null))
         assertEquals(CommandEngine.OFFLINE_ONLY, CommandEngine.of("OFFLINE_ONLY"))
     }
+
+    /** 倬 2026-12-06 實機：「刪除今天的行程」被送去問 AI、亮紅燈；要直接亮黃燈不做 */
+    @Test fun destructiveBlockedLocally() {
+        listOf("刪除今天的行程。", "把這封信寄給老闆", "清空待辦", "幫我轉帳五百元", "送出表單").forEach {
+            assertTrue(it, CommandRules.isDestructive(it))
+        }
+        listOf("打開手電筒", "音量調到30", "下一首", "怎麼刪除行程", "新增待辦明天買牛奶").forEach {
+            assertFalse(it, CommandRules.isDestructive(it))
+        }
+    }
 }

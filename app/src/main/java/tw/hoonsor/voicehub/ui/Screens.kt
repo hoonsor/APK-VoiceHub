@@ -568,6 +568,9 @@ fun SettingsScreen() {
         SectionTitle("指令模式（浮動小圓點）")
         CommandModeCard()
 
+        SectionTitle("自訂語音指令")
+        CustomCommandCard()
+
         if (tw.hoonsor.voicehub.wake.WakeFeature.available) {
             SectionTitle("喚醒詞（LAB 試用）")
             WakeWordCard()

@@ -157,6 +157,9 @@ class Orchestrator(
             return runDirect(utterance, if (on) "command_mode_on" else "command_mode_off", JSONObject(), onEvent)
         }
 
+        // 倬自己定的說法：完全符合就直接執行綁定的動作，不問 AI（要確認的動作照樣會問）
+        customCall(utterance)?.let { call -> return runFast(utterance, call, onEvent) }
+
         // 手勢精靈的方格點擊（「開啟點擊功能」「點擊 5 之 9」）不問 AI：要快，AI 連不上時也要能用
         gridCall(utterance)?.let { call -> return runFast(utterance, call, onEvent) }
 
@@ -273,9 +276,15 @@ class Orchestrator(
      * 不寫進對話紀錄、不改對話中的待確認狀態，跟對話畫面互不影響。
      */
     suspend fun command(utterance: String, allowAi: Boolean): CommandOutcome {
-        val local = gridCall(utterance) ?: fastCall(utterance)
+        val custom = customCall(utterance)
+        val local = custom ?: gridCall(utterance) ?: fastCall(utterance)
         val calls: List<PlannedCall> = if (local != null) listOf(local) else {
-            if (!allowAi || !tw.hoonsor.voicehub.command.CommandRules.looksLikeCommand(utterance)) return CommandOutcome.Ignored
+            if (!tw.hoonsor.voicehub.command.CommandRules.looksLikeCommand(utterance)) return CommandOutcome.Ignored
+            // 刪除、送出這類：離線也要亮黃燈讓倬知道聽到了但不做（不問 AI）
+            if (tw.hoonsor.voicehub.command.CommandRules.isDestructive(utterance)) {
+                return CommandOutcome.Blocked("聽起來會刪除或送出東西，指令模式不做；要做請叫出語音總控對話")
+            }
+            if (!allowAi) return CommandOutcome.Ignored
             val messages = listOf(
                 ChatMessage("system", Planner.systemPrompt(registry.catalogs.value, LocalDateTime.now(), Places.parse(settings.places).keys)),
                 ChatMessage("system", tw.hoonsor.voicehub.command.CommandRules.AI_HINT),
@@ -284,12 +293,16 @@ class Orchestrator(
             val plan = try {
                 adjusted(Planner.parsePlan(complete(messages)), utterance)
             } catch (e: Exception) {
-                if (e !is AiException && e !is PlanParseException) throw e
+                if (e is PlanParseException) return CommandOutcome.Blocked("AI 沒給出可以執行的動作，沒做")
+                if (e !is AiException) throw e
                 return CommandOutcome.Failed("AI 連不上（${e.message}）")
             }
             plan.calls
         }
         if (calls.isEmpty()) return CommandOutcome.Ignored
+        if (custom != null && registry.resolve(custom.target, custom.action) == null) {
+            return CommandOutcome.Failed("自訂指令綁的動作找不到（APP 沒裝、沒開放或改版了）")
+        }
         calls.firstOrNull { !commandAllowed(it) }?.let { c ->
             return CommandOutcome.Blocked("「${titleOf(c)}」不是可以復原的動作，指令模式不執行")
         }
@@ -304,6 +317,13 @@ class Orchestrator(
             }
         }
         return CommandOutcome.Done(localSummary(results))
+    }
+
+    /** 自訂語音指令（設定 › 自訂語音指令）：說法完全符合才算 */
+    private fun customCall(utterance: String): PlannedCall? {
+        val c = tw.hoonsor.voicehub.command.CustomCommands.match(utterance, tw.hoonsor.voicehub.command.CustomCommands.parse(settings.customCommands))
+            ?: return null
+        return PlannedCall(c.target, c.action, JSONObject(c.params.toString()))
     }
 
     /** 指令模式只做唯讀與可復原的動作；派工會送出去、叫出對話畫面另有開關，都不在這裡做 */

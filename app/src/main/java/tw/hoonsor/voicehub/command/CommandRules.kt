@@ -57,6 +57,15 @@ object CommandRules {
     /** 去掉標點與空白（Whisper 會加句號、離線辨識不會） */
     fun normalize(s: String): String = s.replace(Regex("[\\s，。、！？!?,.；;：:「」\"'…]"), "")
 
+    /** 會刪資料、送出去、花錢的說法：指令模式一律不做，也不必問 AI（倬 2026-12-06：「刪除今天的行程」要亮黃燈） */
+    private val destructive = Regex("刪除|刪掉|清除|清空|移除|丟掉|丟到垃圾桶|寄出|寄給|送出|發送|發給|付款|付錢|轉帳|匯款|購買|下單|退訂")
+
+    /** 聽起來會刪除、送出或花錢 → true（查詢「怎麼刪除…」這類問句不算） */
+    fun isDestructive(text: String): Boolean {
+        val t = normalize(text)
+        return destructive.containsMatchIn(t) && !askAbout.containsMatchIn(t)
+    }
+
     fun looksLikeCommand(text: String): Boolean {
         val t = normalize(text)
         if (t.length !in MIN_LEN..MAX_LEN) return false

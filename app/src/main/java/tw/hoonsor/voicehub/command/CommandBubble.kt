@@ -216,7 +216,7 @@ class CommandBubble(private val ctx: Context, private val onClose: () -> Unit) {
             setTimeListener { _, _, _ ->
                 // 閃爍結束 → 回到持續狀態
                 val f = flashState
-                if (f != null && SystemClock.uptimeMillis() - flashStartMs >= FLASH_MS) {
+                if (f != null && SystemClock.uptimeMillis() - flashStartMs >= flashMs(f)) {
                     flashState = null
                     if (cardView != null) updateCardText()
                 }
@@ -388,18 +388,18 @@ class CommandBubble(private val ctx: Context, private val onClose: () -> Unit) {
             when (state) {
                 BubbleState.LISTENING -> { color = hsl(210f, 0.35f, 0.60f); dotAlpha = 0.85f }
                 BubbleState.HEARING -> color = hsl(195f, 0.70f, 0.62f)
-                BubbleState.THINKING -> color = hsl(250f, 0.45f, 0.65f)
+                BubbleState.THINKING -> color = hsl(270f, 0.60f, 0.62f)
                 BubbleState.SUCCESS -> color = hsl(150f, 0.50f, 0.50f)
-                BubbleState.FAILED -> color = hsl(0f, 0.60f, 0.58f)
-                BubbleState.BLOCKED -> color = hsl(38f, 0.80f, 0.58f)
+                BubbleState.FAILED -> color = hsl(0f, 0.80f, 0.55f)
+                BubbleState.BLOCKED -> color = hsl(40f, 0.95f, 0.55f)
                 BubbleState.PAUSED -> { color = hsl(220f, 0.08f, 0.50f); dotAlpha = 0.80f }
             }
 
-            // 閃兩下：1.2 秒內兩個亮暗週期
+            // 閃爍：每 0.6 秒一個亮暗週期；成功 1.2 秒，失敗／沒做 3 秒（倬 2026-12-06：紅、黃一閃就過，看不到）
             if (f != null) {
-                val t = ((now - flashStartMs).coerceAtLeast(0L)).toFloat() / FLASH_MS
-                val pulse = 0.5f + 0.5f * sin((t * 2f * 2f * PI - PI / 2).toFloat())
-                dotAlpha = 0.45f + 0.55f * pulse
+                val t = ((now - flashStartMs).coerceAtLeast(0L)).toFloat() / PULSE_MS
+                val pulse = 0.5f + 0.5f * sin((t * 2f * PI - PI / 2).toFloat())
+                dotAlpha = 0.65f + 0.35f * pulse
             }
 
             // 外圈
@@ -600,7 +600,9 @@ class CommandBubble(private val ctx: Context, private val onClose: () -> Unit) {
     }
 
     companion object {
-        private const val FLASH_MS = 1200L
+        private const val PULSE_MS = 600L
+        /** 結果閃多久：成功一下就好，失敗、沒做要讓人看得到 */
+        fun flashMs(state: BubbleState): Long = if (state == BubbleState.SUCCESS) 1_200L else 3_000L
         private const val BREATH_MS = 2400L
         private const val CARD_MS = 4000L
 

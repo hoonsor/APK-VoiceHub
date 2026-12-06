@@ -91,6 +91,11 @@ class Settings(context: Context) {
     var sttFixes: String
         get() = p.getString("sttFixes", "") ?: ""
         set(v) = p.edit().putString("sttFixes", v.trim()).apply()
+
+    /** 自訂語音指令（JSON 陣列，見 command.CustomCommands） */
+    var customCommands: String
+        get() = p.getString("customCommands", "[]") ?: "[]"
+        set(v) = p.edit().putString("customCommands", v).apply()
     /** 音量鍵手勢叫出（常駐待命服務） */
     var volumeGesture: Boolean
         get() = p.getBoolean("volumeGesture", false)

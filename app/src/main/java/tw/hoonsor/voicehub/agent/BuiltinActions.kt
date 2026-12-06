@@ -29,7 +29,24 @@ import java.time.ZoneId
  */
 class BuiltinActions(private val context: Context) {
 
-    private var torchOn = false
+    @Volatile private var torchOn = false
+
+    /**
+     * 追蹤手電筒實際狀態（從系統快速設定開關的也算），flashlight_toggle 才切得對。
+     * 連相機服務要時間（模擬器上 1 秒以上），放到背景執行緒註冊，不擋 APP 啟動。
+     */
+    init {
+        Thread({
+            runCatching {
+                context.getSystemService(CameraManager::class.java).registerTorchCallback(
+                    object : CameraManager.TorchCallback() {
+                        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) { torchOn = enabled }
+                    },
+                    android.os.Handler(android.os.Looper.getMainLooper()),
+                )
+            }
+        }, "torch-watch").start()
+    }
 
     fun execute(action: String, params: JSONObject, dryRun: Boolean): AgentResult {
         val spec = BuiltinCatalog.actions.firstOrNull { it.name == action }
@@ -48,6 +65,7 @@ class BuiltinActions(private val context: Context) {
                 "web_search" -> webSearch(params.getString("query"))
                 "url_open" -> urlOpen(params.getString("url"))
                 "flashlight_set" -> flashlight(params.getBoolean("on"))
+                "flashlight_toggle" -> flashlight(!torchOn)
                 "volume_set" -> volumeSet(params.getString("stream"), params.getInt("percent"))
                 "media_control" -> mediaControl(params.getString("command"))
                 "settings_open" -> settingsOpen(params.getString("page"))

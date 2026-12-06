@@ -186,6 +186,26 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- 按鈕面板（F34）：浮動按鈕面板與快速設定磚 -->
+        <service
+            android:name=".panel.PanelService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="使用者開啟的浮動按鈕面板，點按鈕執行使用者自己綁定的動作" />
+        </service>
+        <service
+            android:name=".panel.PanelTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="按鈕面板"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- 音量鍵手勢待命（只等媒體音量改變的系統廣播，不錄音） -->
         <service
             android:name=".assistant.VolumeGestureService"

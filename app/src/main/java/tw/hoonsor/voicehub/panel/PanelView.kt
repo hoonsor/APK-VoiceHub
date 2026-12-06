@@ -1,0 +1,549 @@
+package tw.hoonsor.voicehub.panel
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.TextPaint
+import android.text.TextUtils
+import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.widget.LinearLayout
+import android.widget.TextView
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import tw.hoonsor.voicehub.Graph
+import tw.hoonsor.voicehub.agent.AgentApi
+import tw.hoonsor.voicehub.agent.AgentResult
+import tw.hoonsor.voicehub.agent.Risk
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * 按鈕面板的內容（一般 Android View，不用 Compose：overlay 裡 Compose 要自己準備 lifecycle owner）。
+ *
+ * 版面：標題列（◀ 群組 · 第 n/m 頁 ▶ ✕）＋ cols × rows 按鈕格。
+ * - 拖曳標題列移動整個視窗；點中間文字在「全部」與各群組之間切換
+ * - 按鈕區左右滑動也能換頁
+ * - 危險動作要 3 秒內按兩次
+ * 所有方法都必須在主執行緒呼叫。
+ */
+@SuppressLint("ViewConstructor")
+class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
+
+    /** 由視窗管理者（[PanelWindow]）實作：移動視窗、存狀態、關閉 */
+    interface Host {
+        /** 目前視窗左上角位置 */
+        fun position(): PanelLogic.Pos
+        /** 移到指定位置（實作端負責夾在螢幕內） */
+        fun moveTo(x: Int, y: Int)
+        /** 拖曳結束：存位置 */
+        fun dragEnd()
+        /** 頁碼或群組改了：存起來 */
+        fun stateChanged(page: Int, group: String)
+        /** 按 ✕ */
+        fun close()
+    }
+
+    /** 目前頁碼（0 起算） */
+    var page = 0
+        private set
+
+    /** 目前群組（空字串＝全部） */
+    var group = ""
+        private set
+
+    private var config = PanelConfig()
+    private var pageCount = 1
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val density = ctx.resources.displayMetrics.density
+    private val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
+    private fun dp(v: Float): Int = (v * density).roundToInt()
+
+    private val gapPx = dp(6f)
+    private val minWidthPx = dp(176f)
+
+    private val bg = GradientDrawable().apply {
+        cornerRadius = dp(16f).toFloat()
+        setStroke(max(1, dp(1f)), PANEL_STROKE)
+    }
+
+    private val prevBtn = barButton("◀") { turnPage(-1) }
+    private val nextBtn = barButton("▶") { turnPage(1) }
+    private val closeBtn = barButton("✕") { host.close() }
+    private val titleView = TextView(ctx).apply {
+        setTextColor(TEXT)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        gravity = Gravity.CENTER
+        isSingleLine = true
+        ellipsize = TextUtils.TruncateAt.END
+        layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+        setOnClickListener { cycleGroup() }
+    }
+    private val titleBar = LinearLayout(ctx).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(32f))
+    }
+    private val grid = GridFrame(ctx)
+    private val emptyView = TextView(ctx).apply {
+        setTextColor(TEXT_DIM)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        gravity = Gravity.CENTER
+        setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+    }
+
+    private val cells = mutableListOf<CellView>()
+    private val iconCache = HashMap<Pair<IconSpec, Int>, Bitmap?>()
+
+    /** 正在處理中（含抓目錄）的按鈕，避免連按重複執行 */
+    private val busy = HashSet<String>()
+    /** 正在執行（顯示半透明）的按鈕 */
+    private val running = HashSet<String>()
+    /** 結果閃色：按鈕 id → (顏色, 序號) */
+    private val flashes = HashMap<String, Pair<Int, Int>>()
+    private var flashSeq = 0
+    /** 危險動作待確認 */
+    private var arm: PanelLogic.Arm? = null
+    /** 標題列暫時顯示的文字 */
+    private var message: String? = null
+    private var messageColor = TEXT
+    private var messageSeq = 0
+    private var released = false
+
+    init {
+        orientation = VERTICAL
+        background = bg
+        minimumWidth = minWidthPx
+        setPadding(dp(6f), dp(2f), dp(6f), dp(6f))
+
+        val drag = DragListener()
+        titleBar.setOnTouchListener(drag)
+        titleView.setOnTouchListener(drag)
+        titleBar.addView(prevBtn)
+        titleBar.addView(titleView)
+        titleBar.addView(nextBtn)
+        titleBar.addView(closeBtn)
+        addView(titleBar)
+        addView(grid, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        addView(emptyView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL })
+    }
+
+    /** 套用設定並重畫 */
+    fun bind(cfg: PanelConfig, page: Int, group: String) {
+        config = cfg
+        this.group = group
+        this.page = page
+        if (iconCache.size > 96) iconCache.clear()
+        render()
+    }
+
+    /** 視窗移除時呼叫：停掉計時器，之後的執行結果不再更新畫面 */
+    fun release() {
+        released = true
+        handler.removeCallbacksAndMessages(null)
+    }
+
+    // ── 畫面 ──
+
+    private fun items(): List<PanelButton> = config.visible(group)
+
+    private fun render() {
+        val layout = config.layout
+        val cols = layout.cols.coerceIn(1, PanelLayout.MAX)
+        val rows = layout.rows.coerceIn(1, PanelLayout.MAX)
+        val per = layout.perPage
+        val items = items()
+        pageCount = PanelPaging.pageCount(items.size, per)
+        page = page.coerceIn(0, pageCount - 1)
+
+        bg.setColor(Color.argb((layout.opacity.coerceIn(0.3f, 1f) * 255).roundToInt(), 0x1C, 0x1F, 0x26))
+        val multi = pageCount > 1
+        listOf(prevBtn, nextBtn).forEach {
+            it.alpha = if (multi) 1f else 0.3f
+            it.isEnabled = multi
+        }
+        updateTitle()
+
+        val cellPx = dp(layout.sizeDp.toFloat())
+        val gridW = cols * (cellPx + gapPx)
+        val gridH = rows * (cellPx + gapPx)
+
+        grid.removeAllViews()
+        cells.clear()
+        if (items.isEmpty()) {
+            grid.visibility = GONE
+            emptyView.visibility = VISIBLE
+            emptyView.text = if (config.visible("").isEmpty()) "還沒有按鈕，到語音總控的「按鈕」分頁新增"
+            else "「${PanelLogic.groupName(group)}」群組沒有按鈕，點上方文字切換群組"
+            emptyView.layoutParams = (emptyView.layoutParams as LayoutParams).apply { width = max(gridW, minWidthPx - paddingLeft - paddingRight) }
+            emptyView.minHeight = gridH
+            return
+        }
+        emptyView.visibility = GONE
+        grid.visibility = VISIBLE
+
+        val pageItems = PanelPaging.page(items, page, per)
+        for (r in 0 until rows) {
+            val row = LinearLayout(context).apply { orientation = HORIZONTAL }
+            for (c in 0 until cols) {
+                val b = pageItems.getOrNull(r * cols + c)
+                val lp = LayoutParams(cellPx, cellPx).apply { setMargins(gapPx / 2, gapPx / 2, gapPx / 2, gapPx / 2) }
+                if (b == null) {
+                    // 頁面不滿：空格保留位置，面板尺寸不跳動
+                    row.addView(View(context), lp)
+                } else {
+                    val cell = CellView(context, b, cellPx, layout.showLabels)
+                    cells += cell
+                    applyState(cell)
+                    row.addView(cell, lp)
+                }
+            }
+            grid.addView(row)
+        }
+    }
+
+    private fun updateTitle() {
+        val m = message
+        titleView.text = m ?: PanelLogic.title(group, page, pageCount)
+        titleView.setTextColor(if (m != null) messageColor else TEXT)
+    }
+
+    private fun showMessage(text: String, color: Int, durationMs: Long) {
+        message = text
+        messageColor = color
+        val seq = ++messageSeq
+        updateTitle()
+        handler.postDelayed({
+            if (messageSeq == seq) {
+                message = null
+                updateTitle()
+            }
+        }, durationMs)
+    }
+
+    private fun turnPage(delta: Int) {
+        if (pageCount <= 1) return
+        page = PanelPaging.next(page, items().size, config.layout.perPage, delta)
+        host.stateChanged(page, group)
+        render()
+    }
+
+    private fun cycleGroup() {
+        val next = PanelLogic.nextGroup(group, config.groups())
+        if (next == group && page == 0) return
+        group = next
+        page = 0
+        host.stateChanged(page, group)
+        // 切群組時清掉暫時訊息，讓使用者立刻看到切到哪一組
+        message = null
+        messageSeq++
+        render()
+    }
+
+    private fun cellOf(id: String): CellView? = cells.firstOrNull { it.button.id == id }
+
+    private fun applyState(cell: CellView) {
+        val id = cell.button.id
+        cell.alpha = if (id in running) 0.45f else 1f
+        cell.border = when {
+            PanelLogic.isArmed(arm, id, SystemClock.elapsedRealtime()) -> YELLOW
+            else -> flashes[id]?.first
+        }
+        cell.invalidate()
+    }
+
+    private fun refreshCell(id: String) {
+        if (released) return
+        cellOf(id)?.let(::applyState)
+    }
+
+    // ── 按下按鈕 ──
+
+    private fun press(cell: CellView) {
+        val b = cell.button
+        if (released || b.id in busy) return
+        cell.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        busy += b.id
+        Graph.appScope.launch {
+            try {
+                handlePress(b)
+            } finally {
+                busy -= b.id
+                running -= b.id
+                refreshCell(b.id)
+            }
+        }
+    }
+
+    private suspend fun handlePress(b: PanelButton) {
+        val reg = Graph.registry
+        // 目錄還沒抓到這個 APP（剛開機、APP 剛裝好）：先重抓一次
+        if (reg.resolve(b.target, b.action) == null) {
+            try { reg.refresh() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "refresh failed", e) }
+        }
+        val current = arm
+        val destructive = reg.riskOf(b.target, b.action) == Risk.DESTRUCTIVE
+        when (PanelLogic.decide(destructive, current, b.id, SystemClock.elapsedRealtime())) {
+            PanelLogic.Decision.ARM -> armButton(b, null)
+            PanelLogic.Decision.EXECUTE -> execute(b, confirmed = false, token = null)
+            PanelLogic.Decision.EXECUTE_CONFIRMED -> {
+                clearArm()
+                execute(b, confirmed = true, token = current?.token)
+            }
+        }
+    }
+
+    private suspend fun execute(b: PanelButton, confirmed: Boolean, token: String?) {
+        running += b.id
+        refreshCell(b.id)
+        var used = token
+        var r = safeExecute(b, used)
+        if (!r.ok && r.errorCode == AgentApi.NEEDS_CONFIRMATION) {
+            val newToken = r.errorData?.optString("confirmToken")?.takeIf { it.isNotBlank() }
+            when (PanelLogic.onNeedsConfirmation(confirmed, used, newToken)) {
+                PanelLogic.Followup.RETRY_WITH_TOKEN -> {
+                    // 使用者已經按兩次確認，直接帶 token 再送一次
+                    used = newToken
+                    r = safeExecute(b, used)
+                }
+                PanelLogic.Followup.ASK_AGAIN -> {
+                    running -= b.id
+                    armButton(b, newToken)
+                    return
+                }
+                PanelLogic.Followup.FAIL -> Unit
+            }
+        }
+        running -= b.id
+        showResult(b, r)
+    }
+
+    private suspend fun safeExecute(b: PanelButton, token: String?): AgentResult = try {
+        Graph.registry.execute(b.target, b.action, b.params, confirmToken = token)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "execute ${b.action} failed", e)
+        AgentResult.fail(AgentApi.INTERNAL, "${b.label}：${e.message ?: e.javaClass.simpleName}")
+    }
+
+    private fun armButton(b: PanelButton, token: String?) {
+        if (released) return
+        val old = arm
+        val a = PanelLogic.Arm(b.id, SystemClock.elapsedRealtime(), token)
+        arm = a
+        old?.let { if (it.id != b.id) refreshCell(it.id) }
+        refreshCell(b.id)
+        showMessage(PanelLogic.confirmText(b.label), YELLOW, PanelLogic.CONFIRM_WINDOW_MS)
+        handler.postDelayed({
+            if (arm === a) {
+                arm = null
+                refreshCell(b.id)
+            }
+        }, PanelLogic.CONFIRM_WINDOW_MS + 50)
+    }
+
+    private fun clearArm() {
+        val old = arm ?: return
+        arm = null
+        refreshCell(old.id)
+    }
+
+    private fun showResult(b: PanelButton, r: AgentResult) {
+        if (released) return
+        val color = if (r.ok) GREEN else RED
+        val seq = ++flashSeq
+        flashes[b.id] = color to seq
+        refreshCell(b.id)
+        handler.postDelayed({
+            if (flashes[b.id]?.second == seq) {
+                flashes.remove(b.id)
+                refreshCell(b.id)
+            }
+        }, PanelLogic.FLASH_MS)
+        showMessage(PanelLogic.resultText(r.ok, b.label, r.summary, r.errorMessage, r.errorCode), if (r.ok) GREEN else RED, PanelLogic.MESSAGE_MS)
+    }
+
+    private fun iconFor(spec: IconSpec, sizePx: Int): Bitmap? = iconCache.getOrPut(spec to sizePx) {
+        try {
+            PanelIcons.render(context, spec, sizePx)
+        } catch (e: Exception) {
+            Log.w(TAG, "icon render failed: ${spec.kind}:${spec.ref}", e)
+            null
+        }
+    }
+
+    // ── 子元件 ──
+
+    private fun barButton(text: String, onClick: () -> Unit) = TextView(context).apply {
+        this.text = text
+        setTextColor(TEXT)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        gravity = Gravity.CENTER
+        layoutParams = LayoutParams(dp(32f), LayoutParams.MATCH_PARENT)
+        setOnClickListener { onClick() }
+    }
+
+    /** 拖曳標題列移動視窗；移動距離不到 touchSlop 視為點擊 */
+    private inner class DragListener : OnTouchListener {
+        private var downX = 0f
+        private var downY = 0f
+        private var start = PanelLogic.Pos(0, 0)
+        private var dragging = false
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouch(v: View, e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX
+                    downY = e.rawY
+                    start = host.position()
+                    dragging = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - downX
+                    val dy = e.rawY - downY
+                    if (!dragging && !PanelLogic.isTap(dx, dy, touchSlop)) dragging = true
+                    if (dragging) host.moveTo(start.x + dx.roundToInt(), start.y + dy.roundToInt())
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (dragging) host.dragEnd() else v.performClick()
+                    dragging = false
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    if (dragging) host.dragEnd()
+                    dragging = false
+                }
+            }
+            return true
+        }
+    }
+
+    /** 按鈕格外框：攔截水平滑動換頁，其他觸控交給按鈕 */
+    private inner class GridFrame(ctx: Context) : LinearLayout(ctx) {
+        private var sx = 0f
+        private var sy = 0f
+        private val swipeThreshold = dp(48f)
+
+        init {
+            orientation = VERTICAL
+        }
+
+        override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { sx = e.x; sy = e.y }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.x - sx
+                    val dy = e.y - sy
+                    if (pageCount > 1 && abs(dx) > touchSlop && abs(dx) > abs(dy)) return true
+                }
+            }
+            return false
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { sx = e.x; sy = e.y }
+                MotionEvent.ACTION_UP -> {
+                    val d = PanelLogic.swipeDelta(e.x - sx, e.y - sy, swipeThreshold)
+                    if (d != 0) turnPage(d)
+                }
+            }
+            return true
+        }
+    }
+
+    /** 一顆按鈕：圓角底、圖示、（可選）一行標籤；外框顏色表示待確認／成功／失敗 */
+    private inner class CellView(ctx: Context, val button: PanelButton, private val sizePx: Int, private val showLabel: Boolean) : View(ctx) {
+        var border: Int? = null
+
+        private val iconPx = (sizePx * if (showLabel) 0.56f else 0.68f).roundToInt()
+        private val icon: Bitmap? = iconFor(button.icon, iconPx)
+        private val radius = dp(12f).toFloat()
+        private val rect = RectF()
+        private val dst = Rect()
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CELL_FILL }
+        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val bmpPaint = Paint().apply { isFilterBitmap = !button.icon.pixelate }
+        private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = TEXT
+            textAlign = Paint.Align.CENTER
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 10f, ctx.resources.displayMetrics)
+        }
+        private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = TEXT
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = iconPx * 0.6f
+        }
+        private val labelText: String =
+            TextUtils.ellipsize(button.label, labelPaint, (sizePx - dp(6f)).toFloat(), TextUtils.TruncateAt.END).toString()
+
+        init {
+            isClickable = true
+            isHapticFeedbackEnabled = true
+            contentDescription = button.label
+            setOnClickListener { press(this) }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val b = border
+            val sw = if (b != null) dp(2.5f).toFloat() else max(1f, density)
+            rect.set(sw / 2, sw / 2, w - sw / 2, h - sw / 2)
+            canvas.drawRoundRect(rect, radius, radius, fill)
+            stroke.strokeWidth = sw
+            stroke.color = b ?: CELL_STROKE
+            canvas.drawRoundRect(rect, radius, radius, stroke)
+
+            val left = ((w - iconPx) / 2).roundToInt()
+            val top = if (showLabel) (h * 0.12f).roundToInt() else ((h - iconPx) / 2).roundToInt()
+            val bmp = icon
+            if (bmp != null) {
+                dst.set(left, top, left + iconPx, top + iconPx)
+                canvas.drawBitmap(bmp, null, dst, bmpPaint)
+            } else {
+                // 圖示畫不出來：顯示標籤第一個字
+                val ch = button.label.trim().take(1).ifBlank { "?" }
+                val fm = fallbackPaint.fontMetrics
+                canvas.drawText(ch, w / 2, top + iconPx / 2f - (fm.ascent + fm.descent) / 2, fallbackPaint)
+            }
+            if (showLabel && labelText.isNotEmpty()) {
+                val fm = labelPaint.fontMetrics
+                val labelTop = top + iconPx + (h - top - iconPx - (fm.descent - fm.ascent)) / 2
+                canvas.drawText(labelText, w / 2, labelTop - fm.ascent, labelPaint)
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "PanelView"
+        val TEXT = Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
+        val TEXT_DIM = Color.argb(0xB3, 0xFF, 0xFF, 0xFF)
+        val PANEL_STROKE = Color.argb(0x40, 0xFF, 0xFF, 0xFF)
+        val CELL_FILL = Color.argb(0x26, 0xFF, 0xFF, 0xFF)
+        val CELL_STROKE = Color.argb(0x1F, 0xFF, 0xFF, 0xFF)
+        val GREEN = Color.rgb(0x4A, 0xDE, 0x80)
+        val RED = Color.rgb(0xF8, 0x71, 0x71)
+        val YELLOW = Color.rgb(0xFA, 0xCC, 0x15)
+    }
+}

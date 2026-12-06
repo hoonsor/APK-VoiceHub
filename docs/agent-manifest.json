@@ -239,6 +239,18 @@
       }
     },
     {
+      "examples": ["（按鈕面板）一個按鈕開關手電筒"],
+      "name": "flashlight_toggle",
+      "description": "手電筒開著就關、關著就開。給按鈕面板或其他 APP 的單一按鈕用。",
+      "risk": "reversible",
+      "title": "切換手電筒",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
       "examples": [
         "媒體音量調到三十",
         "鈴聲關靜音",

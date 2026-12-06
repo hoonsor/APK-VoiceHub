@@ -92,6 +92,11 @@ class Settings(context: Context) {
         get() = p.getString("sttFixes", "") ?: ""
         set(v) = p.edit().putString("sttFixes", v.trim()).apply()
 
+    /** 按鈕面板（JSON，見 panel.PanelConfig；圖示資料也在裡面） */
+    var panelConfig: String
+        get() = p.getString("panelConfig", "{}") ?: "{}"
+        set(v) = p.edit().putString("panelConfig", v).apply()
+
     /** 自訂語音指令（JSON 陣列，見 command.CustomCommands） */
     var customCommands: String
         get() = p.getString("customCommands", "[]") ?: "[]"

@@ -30,6 +30,7 @@
 ## 版本歷程
 | 版本 | 日期 | commit | 變更 | 為什麼 |
 |---|---|---|---|---|
+| v0.26.0 | 2026-12-06 | （本次） | 新增「按鈕面板」（F34）：下方新分頁「按鈕」編輯浮動按鈕，每顆綁系統功能或任何 APP 的 Agent API 動作（共用 ActionPicker，自訂語音指令也改用它），常用功能一鍵帶入（新增內建動作 `flashlight_toggle`）；圖示有內建 30 個 16×16 手繪像素圖示、Iconify 搜尋（預設只找像素風圖示集，SVG 存在設定裡離線可用）、相簿圖片像素化、文字，可上色；群組（▲▼ 整組移動）、標籤篩選、長按 ≡ 拖曳排序；排版欄×列（3×2、2×3、1×6…、自訂 1～6）、按鈕大小、名稱、不透明度、預設群組。浮動面板（一般 View＋TYPE_APPLICATION_OVERLAY＋specialUse 前景服務）：拖曳標題列移動並記住、左右箭頭與左右滑動換頁、點標題切換群組、閃綠／紅並顯示結果、要確認的動作 3 秒內連按兩次（NEEDS_CONFIRMATION 帶 token 重送）；快速設定磚「按鈕面板」開關（PanelModelTest、PanelLogicTest、PixelIconsTest、IconSearchTest）。順手修：APP 啟動時在主執行緒建立中文轉拼音的 ICU 轉換器（模擬器 8 秒以上、會 ANR），改延後建立並在背景暖機 | 倬：把系統功能和自建 APP 的動作（例如手勢精靈的抓寶可夢腳本）放到像素風圖示的浮動按鈕面板，從通知列快速開啟，可排版、換頁、分群組 |
 | v0.25.0 | 2026-12-06 | （本次） | 自訂語音指令的設定改成下拉選單：選 APP（LAB 版名稱加註）→ 按「讀取資料」（重新 describe，並把各參數的清單動作各跑一次）→ 下拉選動作 → 參數有可選值時下拉選（可切換「自己輸入」），enum 也改下拉。參數可選值來源（ParamOptions）：協定新增選填 `x-options`；沒宣告時照命名慣例找 `<參數名>_list` 或（name／title／id）`<動作物件>_list`，新增／改名類動作的 name／title 不套用（ParamOptionsTest）。AGENT_PROTOCOL 第 3 節與變更紀錄、說明書已更新 | 倬：綁「抓寶可夢」到手勢精靈某個腳本時，腳本名稱要能從 APP 讀出來用選的，以後其他自建 APP 的參數也一樣 |
 | v0.24.0 | 2026-12-06 | （本次） | 新增「設定 › 自訂語音指令」（F33）：自己定說法（多個用「、」）綁任何 APP 開放的 Agent API 動作與參數（依動作 schema 產生輸入欄，enum 用選項、boolean 用開關），可試一次、編輯、刪除、停用，說法重複擋存檔；對話與指令模式都先比對（去標點、去「幫我／請」「一下／吧」後完全一樣），不問 AI；指令模式仍只做唯讀／可復原，「要確認」的只在對話中用並照樣先問；存在 settings `customCommands`，跟設定一起備份（CustomCommandsTest）。指令模式修正：「刪除／寄給／送出／轉帳…」本機直接判斷亮黃燈、不問 AI（離線也一樣）；AI 回覆格式不對改黃燈「沒做」不再紅燈「AI 連不上」；紅、黃閃 3 秒、顏色加深，處理中改明顯的紫色（CommandRulesTest.destructiveBlockedLocally）。調音量：直接設定沒套用時改一格一格調（ColorOS 0～160 細刻度、藍牙耳機），調音量期間音量鍵手勢不誤判，偵測紀錄記 `[音量]` 最大／原本／目標／結果／輸出裝置（VolumeStepsTest） | 倬 2026-12-06 實機 Log：「音量調到 30」接藍牙耳機兩次失敗停在 21%；「刪除今天的行程」圓點只看到處理中轉圈再回藍；想在指令模式自訂說法綁各自建 APP 的動作 |
 | v0.23.0 | 2026-12-06 | （本次） | 「傳給 Claude」：android-logkit 1.1.0，問題排查紀錄加主要按鈕「傳給 Claude」（報告寫進備份資料夾 `<App>-log-yyyyMMdd-HHmmss.txt`、只留 5 份，Dropsync 同步後電腦用 `#抓Log` 讀）、上次上傳狀態與資料夾、「自動傳給 Claude」開關（每天一次＋閃退／ANR 後下次啟動）；內建語音動作 `log_upload`（主執行緒所以用 uploadAsync）；說明書加一節（HLogTest 13 項） | 倬：省掉「手機匯出 → 傳電腦 → 貼給 Claude」，在專案對話裡直接抓最新 Log |
@@ -144,6 +145,13 @@
 63. [ ] 自訂指令綁一個「要確認」的動作 → 指令模式說了閃黃不做；對話中說了會先問「確定要執行嗎？」
 64. [ ] 設定 › 自訂語音指令 › 新增：APP 下拉選「手勢精靈」→ 按「讀取資料」→ 顯示「已讀取手勢精靈：…個動作，…份清單、共…個可選的值」；動作下拉選「執行腳本」→ 腳本名稱變成下拉、列出你手機上的所有腳本；選「抓寶可夢」那個腳本、說法填「抓寶可夢」存檔 →「試一次」會開始跑；指令模式說「抓寶可夢」直接跑。再試待辦（新增待辦的「清單」下拉）、照片（相簿下拉）
 56. [ ] 隔天早上每日行程播報後（不管有沒有唸）匯出 Log → 有「[每日行程]」那幾行與鬧鐘 APP 的時間可以對照（鬧鐘 APP v0.15.0 起也有 Log）
+65. [ ] 語音總控 › 下方「按鈕」分頁 › 加到快速設定 → 下拉通知列有「按鈕面板」磚；點磚 → 第一次會帶你去允許「顯示在其他應用程式上層」，允許後再點磚，螢幕上方出現面板；再點一次磚面板消失
+66. [ ] 新增按鈕：點「手電筒」帶入 → 存檔；面板上按「手電筒」→ 手電筒亮、外框閃綠；再按一次 → 關掉。從系統快速設定關掉手電筒後，按面板按鈕會再打開（不會切錯）
+67. [ ] 新增按鈕：APP 選「手勢精靈」→ 讀取資料 → 動作選「執行腳本」→ 腳本下拉選抓寶可夢 → 換圖示 › 網路搜尋「pokeball」（只找像素風）→ 選 picon:pokeball、上紅色 → 使用這個圖示 → 名稱「抓寶可夢」、群組「遊戲」→ 存檔；面板按它 → 手勢精靈開始跑
+68. [ ] 新增到 7 顆以上（排版 3×2）→ 面板標題顯示「全部 · 第 1/2 頁」，按 ▶ 或在按鈕區左右滑到第 2 頁；點標題文字切換到「遊戲」只剩那一組；拖曳標題列移到別處，關掉再開還在同一位置
+69. [ ] 「按鈕」分頁：長按 ≡ 上下拖曳換順序，面板跟著變；群組 ▲▼ 整組移動；排版改 1×6、按鈕大小「大」、關掉名稱、不透明度 60%，面板開著時立刻重畫
+70. [ ] 綁一個「要確認」的動作（例如刪除某個東西，用不重要的測試資料）→ 面板第一次按只顯示「再按一次確認」、外框變黃；3 秒內再按才執行；超過 3 秒再按又回到要確認
+71. [ ] 相簿圖片當圖示：換圖示 › 相簿圖片 → 選一張照片 → 預覽變成像素風 → 使用；設定 › 備份 › 匯出再匯入後，按鈕與圖示都還在
 
 ## 已知問題
 - 模擬器（API 37）已驗證：對話畫面、測試台、app_list、alarm_set（交給倬的鬧鐘 APP 成功新增 00:00）、離線模式開 YouTube、查單與派工連不上分支。模擬器不在 Tailscale 內，派工成功分支未在裝置上驗證（電腦端 `/api/health` 正常）
@@ -159,10 +167,21 @@
 5. 主動代理化：等倬決定 PRD 方向稿的 D1～D8（`D:\01-Project\42-語音總控制APP\docs\PRD-Duet化方向-v0.1.md`），先做 M0
 
 ## ♻️ 可回收候選
+- [ ] 像素圖示與圖示挑選器｜app/src/main/java/tw/hoonsor/voicehub/panel/PixelIcons.kt、PanelIcons.kt、IconSearch.kt、ui/IconPicker.kt｜其他自建 APP 要讓使用者自選圖示時可直接用（Iconify 搜尋＋像素化）
 - [x] 備份自選資料夾（SAF）｜app/src/main/java/tw/hoonsor/backup/AutoBackup.java｜android-auto-backup 1.1.0：customFolder／setCustomFolder／folderLabel／treeLabel，向下相容，其他 APP 也可能要 → 已回收為 android-auto-backup@1.1.0（2026-12-05，另加 logger 掛勾）
 - [x] APP 內 Log 與匯出｜app/src/main/java/tw/hoonsor/log/｜所有自建 APP 都要 → 已回收為 android-logkit@1.0.0（2026-12-05）
 
 ## 交接紀錄
+
+### 2026-12-06／電腦 A（v0.26.0 按鈕面板）
+- 完成：panel/（PanelModel、PanelLogic、PanelService＋PanelWindow、PanelView、PanelControl、PanelTileService、PixelIcons、PanelIcons、IconSearch）、ui/PanelTab.kt（「按鈕」分頁）、ui/IconPicker.kt、ui/ActionPicker.kt（從 CustomCommandCard 抽出共用）、內建動作 flashlight_toggle（TorchCallback 在背景執行緒註冊追蹤實際狀態）
+- 決定＋原因：浮動面板用一般 View 不用 Compose（overlay 視窗沒有 lifecycle owner）；先加浮動視窗再啟動前景服務（Android 15 起從背景啟動前景服務需要畫面上已有可見的浮動視窗），服務啟動失敗面板照樣能用；圖示資料（SVG 文字、像素化 PNG）直接存在 settings panelConfig，跟設定一起備份、離線可用；面板順序＝設定頁順序（同群組排在一起，PanelPaging.normalize）；要確認的動作在面板上用「3 秒內連按兩次」代替對話確認
+- 放棄：用 Compose 畫浮動視窗（要自己接 ViewTreeLifecycleOwner／SavedStateRegistryOwner，風險高）；把圖示存成獨立檔案（備份要另外處理）
+- 驗證（VHTest）：分頁、新增按鈕（常用功能帶入、群組、標籤）、存檔；面板顯示 6 格像素圖示、按「電量」閃綠並顯示「電量 100%」、▶ 換到第 2/2 頁、點標題切到 music 群組、按「抓寶可夢」呼叫手勢精靈回錯誤（無障礙沒開）並顯示紅字、拖曳標題列移動且位置與頁數寫入 panel_state；快速設定磚 click-tile 冷啟動開面板（前景服務 specialUse、通知 ID 7402）、再點關閉；Iconify 搜尋 pokeball 只找像素風得到 picon:pokeball，上紅色、像素化後套用；設定頁長按 ≡ 拖曳「靜音」到群組最上面並存檔。單元測試 240 項通過
+- 發現並修：APP 冷啟動主執行緒卡 12 秒（ICU Han-Latin 轉換器，v0.8.0 起就有），改延後載入後約 5 秒（剩下是模擬器 debug 版 Compose 首次繪製）
+- 沒驗到：實機（OPPO／ColorOS）的磚與浮動視窗權限、ColorOS 是否會收掉面板服務、要確認動作的兩次按、相簿選圖、備份還原後圖示、手勢精靈腳本真的開始跑（模擬器沒開無障礙）。待驗 65～71
+- 環境注意：模擬器開機後若網路不通，`adb shell svc data enable` 再等幾秒
+- ♻️ 可回收候選：PixelIcons＋PanelIcons（像素圖示與 Iconify 搜尋）其他 APP 若也要圖示挑選可回收
 
 ### 2026-12-06／電腦 A（v0.25.0 自訂指令參數從 APP 讀取）
 - 完成：ParamOptions（選項來源判斷＋解析清單結果）、設定頁改下拉選單與「讀取資料」、協定加選填 `x-options`

@@ -1,0 +1,128 @@
+package tw.hoonsor.voicehub.panel
+
+import kotlin.math.abs
+import kotlin.math.max
+
+/**
+ * 按鈕面板浮動視窗的純計算邏輯（不碰 Android API，JVM 測試見 PanelLogicTest）。
+ * 位置夾在螢幕內、標題文字、群組循環、拖曳／點擊判斷、危險動作的第二次確認。
+ */
+object PanelLogic {
+    /** 危險動作第二次確認的有效時間 */
+    const val CONFIRM_WINDOW_MS = 3_000L
+
+    /** 一次性結果文字在標題列停留的時間 */
+    const val MESSAGE_MS = 2_500L
+
+    /** 按鈕外框閃成功／失敗顏色的時間 */
+    const val FLASH_MS = 1_000L
+
+    /** 視窗位置（WindowManager 左上角座標，gravity = TOP|START） */
+    data class Pos(val x: Int, val y: Int)
+
+    /**
+     * 把視窗左上角夾在螢幕內：整個面板不出界，四周留 [margin]。
+     * 面板比螢幕還大時貼齊左上（留 margin）。
+     */
+    fun clamp(x: Int, y: Int, winW: Int, winH: Int, screenW: Int, screenH: Int, margin: Int = 0): Pos {
+        val minX = margin
+        val minY = margin
+        val maxX = max(minX, screenW - winW - margin)
+        val maxY = max(minY, screenH - winH - margin)
+        return Pos(x.coerceIn(minX, maxX), y.coerceIn(minY, maxY))
+    }
+
+    /** 預設位置：螢幕上方水平置中，離頂端 [top] */
+    fun defaultPos(winW: Int, winH: Int, screenW: Int, screenH: Int, top: Int, margin: Int = 0): Pos =
+        clamp((screenW - winW) / 2, top, winW, winH, screenW, screenH, margin)
+
+    /** 群組顯示名稱：空字串＝全部 */
+    fun groupName(group: String): String = group.ifBlank { "全部" }
+
+    /** 標題列中間的文字，例如「全部 · 第 1/3 頁」；page 是 0 起算 */
+    fun title(group: String, page: Int, pageCount: Int): String {
+        val n = max(1, pageCount)
+        val p = page.coerceIn(0, n - 1) + 1
+        return "${groupName(group)} · 第 $p/$n 頁"
+    }
+
+    /** 點標題文字：在「全部」與各群組之間循環切換 */
+    fun nextGroup(current: String, groups: List<String>): String {
+        val cycle = listOf("") + groups.filter { it.isNotBlank() }.distinct()
+        val i = cycle.indexOf(current)
+        return if (i < 0) "" else cycle[(i + 1) % cycle.size]
+    }
+
+    /**
+     * 開面板或設定改了之後要用哪個群組。
+     * - 設定頁的「面板只顯示群組」改過（和上次記住的不同）→ 跟著設定走
+     * - 否則沿用上次面板上切到的群組
+     * - 群組已經不存在 → 回到設定的群組（它也不存在就回「全部」）
+     */
+    fun resolveGroup(saved: String?, lastLayoutGroup: String?, layoutGroup: String, groups: List<String>): String {
+        val valid = { g: String -> g.isBlank() || g in groups }
+        val fallback = if (valid(layoutGroup)) layoutGroup else ""
+        if (saved == null || lastLayoutGroup == null || lastLayoutGroup != layoutGroup) return fallback
+        return if (valid(saved)) saved else fallback
+    }
+
+    /** 手指移動距離沒超過 touchSlop 就算點擊（不算拖曳） */
+    fun isTap(dx: Float, dy: Float, touchSlop: Int): Boolean = dx * dx + dy * dy <= touchSlop.toFloat() * touchSlop
+
+    /**
+     * 按鈕區左右滑動換頁：往左滑（dx < 0）＝下一頁 +1，往右滑＝上一頁 -1；
+     * 水平距離不到 [threshold] 或主要是垂直移動回 0。
+     */
+    fun swipeDelta(dx: Float, dy: Float, threshold: Int): Int = when {
+        abs(dx) < threshold || abs(dx) <= abs(dy) -> 0
+        dx < 0 -> 1
+        else -> -1
+    }
+
+    /** 第一次按危險動作後記住的「待確認」狀態；token 是 NEEDS_CONFIRMATION 回傳的 confirmToken（沒有就 null） */
+    data class Arm(val id: String, val atMs: Long, val token: String? = null)
+
+    enum class Decision {
+        /** 一般動作：直接執行 */
+        EXECUTE,
+        /** 危險動作第一次按：只提示「再按一次確認」 */
+        ARM,
+        /** 3 秒內再按同一顆：使用者已確認，執行 */
+        EXECUTE_CONFIRMED,
+    }
+
+    /** 按下按鈕要怎麼處理 */
+    fun decide(destructive: Boolean, arm: Arm?, id: String, nowMs: Long, windowMs: Long = CONFIRM_WINDOW_MS): Decision = when {
+        isArmed(arm, id, nowMs, windowMs) -> Decision.EXECUTE_CONFIRMED
+        destructive -> Decision.ARM
+        else -> Decision.EXECUTE
+    }
+
+    /** 這顆按鈕是否還在「待確認」的有效時間內 */
+    fun isArmed(arm: Arm?, id: String, nowMs: Long, windowMs: Long = CONFIRM_WINDOW_MS): Boolean =
+        arm != null && arm.id == id && nowMs >= arm.atMs && nowMs - arm.atMs <= windowMs
+
+    enum class Followup {
+        /** 使用者已按兩次確認：帶 confirmToken 直接再呼叫一次 */
+        RETRY_WITH_TOKEN,
+        /** 使用者還沒確認過：記住 token，提示再按一次 */
+        ASK_AGAIN,
+        /** 沒有 token 或已經帶 token 還是要確認：當失敗處理 */
+        FAIL,
+    }
+
+    /** 執行結果是 NEEDS_CONFIRMATION 時的下一步 */
+    fun onNeedsConfirmation(confirmed: Boolean, usedToken: String?, newToken: String?): Followup = when {
+        newToken.isNullOrBlank() -> Followup.FAIL
+        !usedToken.isNullOrBlank() -> Followup.FAIL // 帶了 token 還要確認，不再重試避免無限迴圈
+        confirmed -> Followup.RETRY_WITH_TOKEN
+        else -> Followup.ASK_AGAIN
+    }
+
+    /** 標題列要顯示的結果文字 */
+    fun resultText(ok: Boolean, label: String, summary: String?, errorMessage: String?, errorCode: String?): String =
+        if (ok) summary?.trim().orEmpty().ifBlank { "$label 完成" }
+        else errorMessage?.trim().orEmpty().ifBlank { errorCode?.let { "$label 失敗（$it）" } ?: "$label 失敗" }
+
+    fun confirmText(label: String): String = "再按一次確認：$label"
+}

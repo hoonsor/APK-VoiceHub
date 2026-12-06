@@ -58,11 +58,11 @@ class App : Application() {
         runCatching { tw.hoonsor.voicehub.calendar.DailyBrief.sync(this) }
         // 每日自動備份（開著才排，已排好不重排）
         runCatching { tw.hoonsor.backup.AutoBackup.ensureScheduled(this) }
-        // 英文 APP 名稱依發音比對：中文轉拼音用系統內建的 ICU
-        runCatching {
-            val tr = android.icu.text.Transliterator.getInstance("Han-Latin; Latin-ASCII")
-            tw.hoonsor.voicehub.agent.Phonetic.romanize = { s -> tr.transliterate(s) }
-        }
+        // 英文 APP 名稱依發音比對：中文轉拼音用系統內建的 ICU。
+        // 建立轉換器要解析大量規則（模擬器上 8 秒以上），放在主執行緒會讓啟動卡住甚至 ANR，所以延後建立並在背景先暖機
+        val translit = lazy { android.icu.text.Transliterator.getInstance("Han-Latin; Latin-ASCII") }
+        tw.hoonsor.voicehub.agent.Phonetic.romanize = { s -> runCatching { translit.value.transliterate(s) }.getOrDefault(s) }
+        Thread({ runCatching { translit.value } }, "icu-warmup").apply { priority = Thread.MIN_PRIORITY }.start()
         // 長按桌面圖示的「設定」捷徑（不用靜態 shortcuts.xml，因為 LAB 版套件名不同）
         runCatching {
             getSystemService(ShortcutManager::class.java).dynamicShortcuts = listOf(

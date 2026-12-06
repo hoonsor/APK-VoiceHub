@@ -5,7 +5,7 @@ plugins {
 }
 
 // SemVer → versionCode（1.2.3 → 10203）
-val appVersion = "0.25.0"
+val appVersion = "0.26.0"
 val appVersionCode = appVersion.split(".").map { it.toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c }
 
 // 共用簽章 hoonsor-release.jks：由 CI 從 Secrets 解出；本機或沒有 Secrets 時退回 debug 簽章
@@ -102,6 +102,8 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.kotlinx.coroutines.android)
+    // 按鈕面板：網路搜尋到的圖示是 SVG，用 AndroidSVG 畫成點陣圖（Apache 2.0）
+    implementation(libs.androidsvg)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)

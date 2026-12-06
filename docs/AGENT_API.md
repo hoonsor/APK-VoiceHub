@@ -23,6 +23,7 @@
 | web_search | read | query | 搜尋今天的天氣 | leavesApp | 已實作 |
 | url_open | read | url | 打開 github.com | leavesApp | 已實作 |
 | flashlight_set | reversible | on | 開手電筒 | undo | 已實作 |
+| flashlight_toggle | reversible | — | 切換手電筒（按鈕面板用） | undo | 已實作 |
 | volume_set | reversible | stream(media/ring/alarm/notification), percent | 媒體音量調到三十 | undo | 已實作 |
 | media_control | reversible | command(play/pause/toggle/next/previous) | 下一首 | — | 已實作 |
 | settings_open | read | page | 打開藍牙設定 | leavesApp | 已實作 |

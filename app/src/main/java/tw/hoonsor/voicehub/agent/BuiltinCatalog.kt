@@ -86,6 +86,11 @@ object BuiltinCatalog {
             listOf("開手電筒", "關掉手電筒"),
         ),
         ActionSpec(
+            "flashlight_toggle", "切換手電筒", "手電筒開著就關、關著就開。給按鈕面板或其他 APP 的單一按鈕用。", Risk.REVERSIBLE,
+            obj(),
+            listOf("（按鈕面板）一個按鈕開關手電筒"),
+        ),
+        ActionSpec(
             "volume_set", "調整音量", "把指定音量調到百分比。", Risk.REVERSIBLE,
             obj(
                 "stream" to str("音量類型", STREAMS),

@@ -228,6 +228,15 @@ internal class PanelWindow(val context: Context) : PanelView.Host {
 
     override fun close() = PanelControl.stop(context)
 
+    override fun resized(sizeDp: Int) {
+        val s = Graph.settings
+        val cfg = PanelConfig.parse(s.panelConfig)
+        s.panelConfig = cfg.copy(layout = cfg.layout.copy(sizeDp = sizeDp)).toJson().toString()
+        // 設定頁開著時跟著更新，避免之後存檔把大小蓋回去
+        PanelControl.externalEdits.value++
+        reclamp(save = true)
+    }
+
     // ── 內部 ──
 
     private fun saveState(page: Int, group: String, layoutGroup: String) {

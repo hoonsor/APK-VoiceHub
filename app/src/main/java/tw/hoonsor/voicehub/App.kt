@@ -56,6 +56,8 @@ class App : Application() {
         Graph.init(this)
         // 每次 APP 啟動都重排一次每日行程提醒（ColorOS 可能清掉排程）
         runCatching { tw.hoonsor.voicehub.calendar.DailyBrief.sync(this) }
+        // 今天的播報時間過了卻沒唸（APP 被強制關閉，鬧鐘跟著被清掉）：發通知讓人補唸
+        runCatching { tw.hoonsor.voicehub.calendar.DailyBrief.checkMissed(this) }
         // 每日自動備份（開著才排，已排好不重排）
         runCatching { tw.hoonsor.backup.AutoBackup.ensureScheduled(this) }
         // 英文 APP 名稱依發音比對：中文轉拼音用系統內建的 ICU。

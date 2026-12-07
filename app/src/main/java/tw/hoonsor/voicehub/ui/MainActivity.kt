@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,6 +59,20 @@ class MainActivity : ComponentActivity() {
                         }
                         OutlineButton("開始對話", icon = Glyph.Mic, primary = true) {
                             startActivity(Intent(this@MainActivity, AssistantActivity::class.java))
+                        }
+                    }
+                    // 正在唸每日行程：任何分頁都看得到「停止」（倬 2026-12-07）
+                    val briefPlaying by tw.hoonsor.voicehub.calendar.DailyBrief.playing.collectAsState()
+                    if (briefPlaying) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                                .clip(RoundedCornerShape(14.dp)).background(C.surfaceHi)
+                                .border(1.dp, C.accent, RoundedCornerShape(14.dp))
+                                .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("正在唸行程", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            OutlineButton("停止", icon = Glyph.Cross, primary = true) { tw.hoonsor.voicehub.calendar.DailyBrief.stop(this@MainActivity) }
                         }
                     }
                     Box(Modifier.weight(1f)) {

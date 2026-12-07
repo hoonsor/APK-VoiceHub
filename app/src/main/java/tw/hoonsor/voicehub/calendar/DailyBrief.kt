@@ -1,6 +1,8 @@
 package tw.hoonsor.voicehub.calendar
 
+import android.app.ActivityManager
 import android.app.AlarmManager
+import android.app.ApplicationExitInfo
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -139,6 +141,119 @@ object DailyBrief {
     fun runNow(ctx: Context) {
         ctx.startForegroundService(Intent(ctx, DailyBriefService::class.java).putExtra(DailyBriefService.EXTRA_FORCE, true))
     }
+
+    // ── 正在唸：給 APP 畫面顯示「停止」 ──
+
+    /** 朗讀服務在跑（等別的鬧鐘、讀行程、唸）時為 true */
+    val playing = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** 停止正在唸的行程（APP 畫面的「停止」） */
+    fun stop(ctx: Context) {
+        runCatching { ctx.startService(Intent(ctx, DailyBriefService::class.java).setAction(DailyBriefService.ACTION_STOP)) }
+            .onFailure { log("停止失敗：${it.message}") }
+    }
+
+    // ── 沒唸到的補救（倬 2026-12-07：清晨 05:30 被 ColorOS 電池管理強制停止，排好的鬧鐘跟著被清掉，早上沒唸） ──
+
+    /** 排定時間過了多久以內打開 APP，會發「沒唸到」通知讓人補唸 */
+    const val MISSED_WINDOW_MIN = 180L
+
+    /** 排定時間過後至少等這麼久才算沒唸到：鬧鐘把 APP 叫起來時，App.onCreate 會比觸發的 Receiver 先跑 */
+    const val MISSED_GRACE_MIN = 5L
+
+    /** 今天排定的播報是不是錯過了（純邏輯，有測試） */
+    fun missedToday(now: LocalDateTime, minuteOfDay: Int, lastKey: String?, weekend: Boolean, start: Int, days: Int): Boolean {
+        val at = now.toLocalDate().atStartOfDay().plusMinutes(minuteOfDay.toLong())
+        if (now.isBefore(at.plusMinutes(MISSED_GRACE_MIN))) return false
+        if (now.isAfter(at.plusMinutes(MISSED_WINDOW_MIN))) return false
+        if (dates(now.toLocalDate(), start, days, weekend).isEmpty()) return false
+        return lastKey != fireKey(now, minuteOfDay)
+    }
+
+    /** 是誰把 APP 強制關掉（ApplicationExitInfo 的說明文字；純邏輯，有測試）；看不出來回 null */
+    fun killerOf(description: String?): String? = when {
+        description.isNullOrBlank() -> null
+        "com.oplus.battery" in description || "com.coloros" in description || "com.oppo" in description -> "手機的電池管理（ColorOS）"
+        "com.android.settings" in description -> "系統設定的「強制停止」"
+        else -> null
+    }
+
+    /** 一筆結束紀錄（純資料，方便測試） */
+    data class Exit(val timeMs: Long, val reason: Int, val description: String?)
+
+    /** 最近 [days] 天被電池管理強制關閉的紀錄（新 → 舊；純邏輯，有測試） */
+    fun batteryKills(exits: List<Exit>, nowMs: Long, days: Int = 7): List<Exit> = exits.filter {
+        it.reason == ApplicationExitInfo.REASON_USER_REQUESTED && nowMs - it.timeMs <= days * 86_400_000L &&
+            killerOf(it.description)?.startsWith("手機的電池管理") == true
+    }.sortedByDescending { it.timeMs }
+
+    /** 系統記錄的最近幾次結束原因 */
+    fun exits(ctx: Context, max: Int = 20): List<Exit> = runCatching {
+        ctx.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(ctx.packageName, 0, max)
+            .map { Exit(it.timestamp, it.reason, it.description) }
+    }.getOrDefault(emptyList())
+
+    fun hhmm(ms: Long): String = java.time.Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
+        .format(java.time.format.DateTimeFormatter.ofPattern("M/d HH:mm"))
+
+    /** APP 啟動時呼叫：今天的播報時間過了卻沒唸（APP 被強制關閉、鬧鐘被清掉），發通知讓人按「現在唸」 */
+    fun checkMissed(ctx: Context) {
+        val s = Graph.settings
+        if (!s.briefEnabled) return
+        val now = LocalDateTime.now()
+        if (!missedToday(now, s.briefMinute, s.briefLastKey, s.briefWeekend, s.briefStart, s.briefDays)) return
+        val key = fireKey(now, s.briefMinute)
+        if (s.briefMissedKey == key) return
+        s.briefMissedKey = key
+        val last = exits(ctx, 1).firstOrNull()
+        val who = last?.takeIf { it.reason == ApplicationExitInfo.REASON_USER_REQUESTED }?.let { e -> killerOf(e.description)?.let { "$it 在 ${hhmm(e.timeMs)} 把語音總控強制關閉，排好的播報跟著被清掉。" } }
+        val time = "%02d:%02d".format(s.briefMinute / 60, s.briefMinute % 60)
+        log("$time 的定時播報沒有觸發${who?.let { "（$it）" } ?: ""}，發通知讓你補唸")
+        ensureChannels(ctx)
+        val open = PendingIntent.getActivity(
+            ctx, 4, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val play = PendingIntent.getForegroundService(
+            ctx, 3, Intent(ctx, DailyBriefService::class.java).putExtra(DailyBriefService.EXTRA_FORCE, true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val text = (who ?: "可能是語音總控被系統關掉，排好的播報被清掉了。") + "按「現在唸」補唸；常常發生的話，請看設定 › 每日行程提醒 的說明。"
+        runCatching {
+            ctx.getSystemService(NotificationManager::class.java).notify(
+                DailyBriefService.MISSED_ID,
+                Notification.Builder(ctx, DailyBriefService.CH_RESULT)
+                    .setSmallIcon(R.drawable.ic_tile)
+                    .setContentTitle("$time 的行程沒唸到")
+                    .setContentText(text)
+                    .setStyle(Notification.BigTextStyle().bigText(text))
+                    .setContentIntent(open)
+                    .addAction(Notification.Action.Builder(null, "現在唸", play).build())
+                    .setAutoCancel(true)
+                    .build(),
+            )
+        }
+    }
+
+    fun cancelMissed(ctx: Context) {
+        runCatching { ctx.getSystemService(NotificationManager::class.java).cancel(DailyBriefService.MISSED_ID) }
+    }
+
+    /** 通知頻道（服務與「沒唸到」通知共用） */
+    fun ensureChannels(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        // 舊的「正在唸行程」是低重要度，ColorOS 會收進「靜音通知」，看不到「停止」（倬 2026-12-07）
+        runCatching { nm.deleteNotificationChannel(DailyBriefService.CH_ONGOING_OLD) }
+        nm.createNotificationChannel(
+            NotificationChannel(DailyBriefService.CH_PLAYING, "正在唸行程（有停止鈕）", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            },
+        )
+        nm.createNotificationChannel(NotificationChannel(DailyBriefService.CH_RESULT, "每日行程", NotificationManager.IMPORTANCE_DEFAULT))
+    }
 }
 
 class DailyBriefReceiver : BroadcastReceiver() {
@@ -150,6 +265,7 @@ class DailyBriefReceiver : BroadcastReceiver() {
                 val now = LocalDateTime.now()
                 if (DailyBrief.shouldFire(s.briefLastKey, now, s.briefMinute)) {
                     s.briefLastKey = DailyBrief.fireKey(now, s.briefMinute)
+                    DailyBrief.cancelMissed(context)
                     DailyBrief.log("定時觸發，開始準備")
                     runCatching { context.startForegroundService(Intent(context, DailyBriefService::class.java)) }
                         .onFailure { DailyBrief.log("無法啟動朗讀服務：${it.javaClass.simpleName} ${it.message}") }
@@ -173,15 +289,19 @@ class DailyBriefService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            DailyBrief.log("按了停止")
             Graph.speaker.stop()
             job?.cancel()
+            DailyBrief.playing.value = false
             stopSelf()
             return START_NOT_STICKY
         }
-        channels()
+        DailyBrief.ensureChannels(this)
         startForeground(ONGOING_ID, ongoing(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        DailyBrief.cancelMissed(this)
         val force = intent?.getBooleanExtra(EXTRA_FORCE, false) == true
         if (job?.isActive == true) return START_NOT_STICKY
+        DailyBrief.playing.value = true
         job = scope.launch {
             try {
                 // 三天、每天最多 8 個行程，唸完約 2～3 分鐘；加上最多等 10 分鐘別的鬧鐘響完
@@ -192,6 +312,7 @@ class DailyBriefService : Service() {
             } catch (e: Exception) {
                 DailyBrief.log("朗讀失敗：${e.javaClass.simpleName} ${e.message}")
             } finally {
+                DailyBrief.playing.value = false
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -285,14 +406,9 @@ class DailyBriefService : Service() {
     }
 
     override fun onDestroy() {
+        DailyBrief.playing.value = false
         scope.cancel()
         super.onDestroy()
-    }
-
-    private fun channels() {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CH_ONGOING, "正在唸行程", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
-        nm.createNotificationChannel(NotificationChannel(CH_RESULT, "每日行程",NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     private fun ongoing(): Notification {
@@ -300,10 +416,21 @@ class DailyBriefService : Service() {
             this, 1, Intent(this, DailyBriefService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return Notification.Builder(this, CH_ONGOING)
+        val open = PendingIntent.getActivity(
+            this, 5, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return Notification.Builder(this, CH_PLAYING)
             .setSmallIcon(R.drawable.ic_tile)
             .setContentTitle("正在唸行程")
-            .addAction(Notification.Action.Builder(null, "停止", stop).build())
+            .setContentText("按「停止」就不唸了；也可以打開語音總控按停止")
+            .setContentIntent(open)
+            .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_stop), "停止", stop).build())
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            // 媒體樣式：通知收合時也直接顯示「停止」，不用先展開
+            .setStyle(Notification.MediaStyle().setShowActionsInCompactView(0))
+            // 自己一組：不跟語音總控其他通知收在一起，「停止」不用先展開群組
+            .setGroup("brief_playing")
             .setOngoing(true)
             .build()
     }
@@ -328,10 +455,12 @@ class DailyBriefService : Service() {
 
     companion object {
         const val EXTRA_FORCE = "force"
-        private const val ACTION_STOP = "tw.hoonsor.voicehub.BRIEF_STOP"
-        private const val CH_ONGOING = "brief_ongoing"
-        private const val CH_RESULT = "brief_result"
+        const val ACTION_STOP = "tw.hoonsor.voicehub.BRIEF_STOP"
+        const val CH_ONGOING_OLD = "brief_ongoing"
+        const val CH_PLAYING = "brief_playing"
+        const val CH_RESULT = "brief_result"
         private const val ONGOING_ID = 51
         private const val RESULT_ID = 52
+        const val MISSED_ID = 53
     }
 }

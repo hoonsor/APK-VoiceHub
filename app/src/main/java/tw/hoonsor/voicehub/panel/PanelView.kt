@@ -40,6 +40,7 @@ import kotlin.math.roundToInt
  * 版面：標題列（◀ 群組 · 第 n/m 頁 ▶ ✕）＋ cols × rows 按鈕格。
  * - 拖曳標題列移動整個視窗；點中間文字在「全部」與各群組之間切換
  * - 按鈕區左右滑動也能換頁
+ * - 拖右下角的斜線把手、或兩指縮放，直接調按鈕大小（面板跟著變大變小，放開後存回設定）
  * - 危險動作要 3 秒內按兩次
  * 所有方法都必須在主執行緒呼叫。
  */
@@ -58,6 +59,8 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
         fun stateChanged(page: Int, group: String)
         /** 按 ✕ */
         fun close()
+        /** 在面板上調完大小（放開手指）：存回設定 */
+        fun resized(sizeDp: Int)
     }
 
     /** 目前頁碼（0 起算） */
@@ -127,11 +130,28 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
     private var messageSeq = 0
     private var released = false
 
+    // ── 調大小 ──
+    private val gripPx = dp(26f)
+    private val gripPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = TEXT_DIM
+        strokeWidth = max(1f, dp(1.5f).toFloat())
+        strokeCap = Paint.Cap.ROUND
+    }
+    /** 0＝沒在調、1＝拖右下角、2＝兩指縮放 */
+    private var resizeMode = 0
+    private var resizeStartDp = 64
+    private var resizeDp = 64
+    private var resizeDownX = 0f
+    private var resizeDownY = 0f
+    private var pinchStartDist = 0f
+
     init {
         orientation = VERTICAL
         background = bg
         minimumWidth = minWidthPx
-        setPadding(dp(6f), dp(2f), dp(6f), dp(6f))
+        setWillNotDraw(false)
+        // 下方多留一點給右下角的調整把手
+        setPadding(dp(6f), dp(2f), dp(6f), dp(14f))
 
         val drag = DragListener()
         titleBar.setOnTouchListener(drag)
@@ -158,6 +178,97 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
     fun release() {
         released = true
         handler.removeCallbacksAndMessages(null)
+    }
+
+    // ── 調大小：拖右下角或兩指縮放 ──
+
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN ->
+                if (PanelLogic.inGrip(e.x, e.y, width, height, gripPx)) { beginResize(1, e); return true }
+            MotionEvent.ACTION_POINTER_DOWN ->
+                if (e.pointerCount == 2) { beginResize(2, e); return true }
+        }
+        return resizeMode != 0
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                // 按在面板空白處（不是按鈕）：也可能接著第二指縮放
+                if (PanelLogic.inGrip(e.x, e.y, width, height, gripPx)) beginResize(1, e)
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && resizeMode != 2) beginResize(2, e)
+            MotionEvent.ACTION_MOVE -> {
+                val layout = config.layout
+                val next = when (resizeMode) {
+                    1 -> PanelLogic.resizeByDrag(resizeStartDp, (e.rawX - resizeDownX) / density, (e.rawY - resizeDownY) / density, layout.cols, layout.rows)
+                    2 -> if (e.pointerCount >= 2 && pinchStartDist > 0f) PanelLogic.resizeByPinch(resizeStartDp, pinchDist(e) / pinchStartDist) else resizeDp
+                    else -> return true
+                }
+                if (next != resizeDp) previewSize(next)
+            }
+            MotionEvent.ACTION_POINTER_UP -> if (resizeMode == 2 && e.pointerCount <= 2) endResize()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (resizeMode != 0) endResize()
+        }
+        return true
+    }
+
+    private fun beginResize(mode: Int, e: MotionEvent) {
+        resizeMode = mode
+        resizeStartDp = config.layout.sizeDp
+        resizeDp = resizeStartDp
+        resizeDownX = e.rawX
+        resizeDownY = e.rawY
+        pinchStartDist = if (mode == 2 && e.pointerCount >= 2) pinchDist(e) else 0f
+        parent?.requestDisallowInterceptTouchEvent(true)
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        showMessage(PanelLogic.sizeText(resizeDp), TEXT, 60_000L)
+    }
+
+    private fun endResize() {
+        val changed = resizeDp != resizeStartDp
+        resizeMode = 0
+        pinchStartDist = 0f
+        message = null
+        messageSeq++
+        updateTitle()
+        if (changed) {
+            showMessage(PanelLogic.sizeText(resizeDp), GREEN, PanelLogic.MESSAGE_MS)
+            host.resized(resizeDp)
+        }
+    }
+
+    private fun pinchDist(e: MotionEvent): Float {
+        if (e.pointerCount < 2) return 0f
+        val dx = e.getX(0) - e.getX(1)
+        val dy = e.getY(0) - e.getY(1)
+        return kotlin.math.sqrt(dx * dx + dy * dy)
+    }
+
+    /** 調大小時即時重畫（還沒存檔） */
+    private fun previewSize(sizeDp: Int) {
+        resizeDp = sizeDp
+        config = config.copy(layout = config.layout.copy(sizeDp = sizeDp))
+        if (iconCache.size > 96) iconCache.clear()
+        render()
+        message = PanelLogic.sizeText(sizeDp)
+        updateTitle()
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        // 右下角三條斜線：調大小的把手
+        val r = width - dp(7f).toFloat()
+        val b = height - dp(5f).toFloat()
+        gripPaint.alpha = if (resizeMode != 0) 0xFF else 0x99
+        for (i in 1..3) {
+            val o = dp(3.5f * i).toFloat()
+            canvas.drawLine(r - o, b, r, b - o, gripPaint)
+        }
     }
 
     // ── 畫面 ──

@@ -2,6 +2,7 @@ package tw.hoonsor.voicehub.panel
 
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * 按鈕面板浮動視窗的純計算邏輯（不碰 Android API，JVM 測試見 PanelLogicTest）。
@@ -125,4 +126,31 @@ object PanelLogic {
         else errorMessage?.trim().orEmpty().ifBlank { errorCode?.let { "$label 失敗（$it）" } ?: "$label 失敗" }
 
     fun confirmText(label: String): String = "再按一次確認：$label"
+
+    // ── 直接在面板上調大小（倬 2026-12-07）：拖右下角、或兩指縮放 ──
+
+    const val MIN_SIZE_DP = 40
+    const val MAX_SIZE_DP = 128
+    const val SIZE_STEP_DP = 4
+
+    /** 夾在 40～128dp、以 4dp 為一格 */
+    fun snapSize(dp: Float): Int =
+        ((dp / SIZE_STEP_DP).roundToInt() * SIZE_STEP_DP).coerceIn(MIN_SIZE_DP, MAX_SIZE_DP)
+
+    /**
+     * 拖右下角：面板寬度變了 dx、高度變了 dy（dp），平均分給每一格。
+     * 例如 3 欄 × 2 列往右拖 30dp → 每格約 +5dp（寬度方向 +10、高度方向 0，取平均）。
+     */
+    fun resizeByDrag(startDp: Int, dxDp: Float, dyDp: Float, cols: Int, rows: Int): Int =
+        snapSize(startDp + (dxDp / max(1, cols) + dyDp / max(1, rows)) / 2f)
+
+    /** 兩指縮放：照手指距離的比例放大縮小 */
+    fun resizeByPinch(startDp: Int, scale: Float): Int =
+        snapSize(startDp * (if (scale.isFinite() && scale > 0f) scale else 1f))
+
+    /** 這個點（相對面板左上角，px）是不是右下角的調整把手 */
+    fun inGrip(x: Float, y: Float, w: Int, h: Int, gripPx: Int): Boolean =
+        x >= w - gripPx && y >= h - gripPx && x <= w && y <= h
+
+    fun sizeText(dp: Int): String = "按鈕大小 ${dp}dp"
 }

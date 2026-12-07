@@ -106,4 +106,23 @@ class PanelLogicTest {
         assertEquals("記帳 失敗（UNAVAILABLE）", PanelLogic.resultText(false, "記帳", null, "", "UNAVAILABLE"))
         assertEquals("再按一次確認：刪除", PanelLogic.confirmText("刪除"))
     }
+    @Test fun resize() {
+        assertEquals(64, PanelLogic.snapSize(63f))
+        assertEquals(40, PanelLogic.snapSize(10f))
+        assertEquals(128, PanelLogic.snapSize(500f))
+        // 3 欄 × 2 列：往右下拖 30dp、30dp → 每格 +12.5 → 76
+        assertEquals(76, PanelLogic.resizeByDrag(64, 30f, 30f, 3, 2))
+        // 往左上拖縮小
+        assertEquals(52, PanelLogic.resizeByDrag(64, -30f, -30f, 3, 2))
+        // 1 × 6 直式：往下拖 60dp → 每格 +5（高度方向 10，寬度 0）→ 68
+        assertEquals(68, PanelLogic.resizeByDrag(64, 0f, 60f, 1, 6))
+        assertEquals(96, PanelLogic.resizeByPinch(64, 1.5f))
+        assertEquals(64, PanelLogic.resizeByPinch(64, Float.NaN))
+        assertEquals(40, PanelLogic.resizeByPinch(64, 0.2f))
+        // 右下角把手
+        assertTrue(PanelLogic.inGrip(390f, 290f, 400, 300, 26))
+        assertFalse(PanelLogic.inGrip(300f, 290f, 400, 300, 26))
+        assertFalse(PanelLogic.inGrip(390f, 200f, 400, 300, 26))
+        assertEquals("按鈕大小 72dp", PanelLogic.sizeText(72))
+    }
 }

@@ -163,4 +163,42 @@ class CalendarBriefTest {
         val one = CalendarBrief.composeDays(today, listOf(tomorrow to listOf(ev("考績會", at(tomorrow, 14, 30), at(tomorrow, 16)))))
         assertEquals(CalendarBrief.compose(tomorrow, today, listOf(ev("考績會", at(tomorrow, 14, 30), at(tomorrow, 16)))), one)
     }
+    @Test fun missedToday() {
+        val seven = 7 * 60
+        val mon = LocalDate.of(2026, 12, 7) // 星期一
+        val key = DailyBrief.fireKey(mon.atTime(7, 0), seven)
+        // 還沒到、剛到（鬧鐘把 APP 叫起來時 App.onCreate 先跑）都不算沒唸
+        assertFalse(DailyBrief.missedToday(mon.atTime(6, 50), seven, null, true, 0, 1))
+        assertFalse(DailyBrief.missedToday(mon.atTime(7, 3), seven, null, true, 0, 1))
+        // 7:05 打開 APP、今天沒唸過 → 沒唸到（倬 2026-12-07 的情況）
+        assertTrue(DailyBrief.missedToday(mon.atTime(7, 5), seven, "2026-12-06@420", true, 0, 1))
+        // 唸過了
+        assertFalse(DailyBrief.missedToday(mon.atTime(7, 5), seven, key, true, 0, 1))
+        // 超過 3 小時不提醒
+        assertFalse(DailyBrief.missedToday(mon.atTime(10, 1), seven, null, true, 0, 1))
+        // 週末不唸的設定：星期六不算沒唸
+        val sat = LocalDate.of(2026, 12, 5)
+        assertFalse(DailyBrief.missedToday(sat.atTime(7, 30), seven, null, false, 0, 1))
+        assertTrue(DailyBrief.missedToday(sat.atTime(7, 30), seven, null, true, 0, 1))
+    }
+
+    @Test fun killerAndBatteryKills() {
+        assertEquals("手機的電池管理（ColorOS）", DailyBrief.killerOf("[FORCE STOP] stop tw.hoonsor.voicehub.lab due to from pid 7183 (com.oplus.battery)"))
+        assertEquals("系統設定的「強制停止」", DailyBrief.killerOf("[FORCE STOP] stop x due to from pid 1 (com.android.settings)"))
+        assertNull(DailyBrief.killerOf("stop tw.hoonsor.voicehub.lab due to installPackageLI"))
+        assertNull(DailyBrief.killerOf(null))
+        val day = 86_400_000L
+        val now = 100 * day
+        val user = android.app.ApplicationExitInfo.REASON_USER_REQUESTED
+        val upd = android.app.ApplicationExitInfo.REASON_PACKAGE_UPDATED
+        val list = listOf(
+            DailyBrief.Exit(now - day, user, "x (com.oplus.battery)"),
+            DailyBrief.Exit(now - 2 * day, upd, "installPackageLI"),
+            DailyBrief.Exit(now - 3 * day, user, "x (com.android.settings)"),
+            DailyBrief.Exit(now - 8 * day, user, "x (com.oplus.battery)"),
+            DailyBrief.Exit(now - 2 * 3_600_000L, user, "y (com.oplus.battery)"),
+        )
+        val kills = DailyBrief.batteryKills(list, now)
+        assertEquals(listOf(now - 2 * 3_600_000L, now - day), kills.map { it.timeMs })
+    }
 }

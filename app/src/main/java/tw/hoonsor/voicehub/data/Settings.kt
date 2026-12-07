@@ -183,6 +183,10 @@ class Settings(context: Context) {
     var briefLastKey: String?
         get() = p.getString("briefLastKey", null)
         set(v) { p.edit().putString("briefLastKey", v).commit() } // commit：觸發後服務可能很快被系統收掉
+    /** 已經發過「沒唸到」通知的鍵，同一次只提醒一次 */
+    var briefMissedKey: String?
+        get() = p.getString("briefMissedKey", null)
+        set(v) = p.edit().putString("briefMissedKey", v).apply()
     /** 行程用 MiniMax 雲端聲音唸（預設關：行程內容會送到 MiniMax 國際版） */
     var briefCloudVoice: Boolean
         get() = p.getBoolean("briefCloudVoice", false)

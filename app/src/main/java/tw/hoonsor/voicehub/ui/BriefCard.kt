@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +71,9 @@ fun DailyBriefCard() {
     val weatherApp = remember(tick) { DailyBrief.weatherInstalled(ctx) }
     var excluded by remember { mutableStateOf(s.briefExcluded) }
     var next by remember { mutableStateOf(if (s.briefEnabled) DailyBrief.sync(ctx) else null) }
+    val playing by DailyBrief.playing.collectAsState()
+    // 最近 7 天被 ColorOS 電池管理強制關閉：被關掉時排好的播報會被清掉（倬 2026-12-07 早上沒唸）
+    val kills = remember(tick) { DailyBrief.batteryKills(DailyBrief.exits(ctx), System.currentTimeMillis()) }
 
     fun resync() { next = DailyBrief.sync(ctx) }
 
@@ -120,10 +124,27 @@ fun DailyBriefCard() {
             next?.let {
                 Text("下一次：" + it.format(DateTimeFormatter.ofPattern("M/d HH:mm")), color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
             }
+            if (kills.isNotEmpty()) {
+                Text(
+                    "⚠ 最近 7 天被手機的電池管理強制關閉 ${kills.size} 次（最近一次 ${DailyBrief.hhmm(kills.first().timeMs)}）。" +
+                        "被關掉時排好的播報會跟著被清掉，要等你打開 APP 才會重排；打開時若今天的播報沒唸到，會發通知讓你按「現在唸」補唸。",
+                    color = C.warn, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp),
+                )
+                Text(
+                    "要避免：按「APP 資訊」，在「耗電」或「電池」裡把語音總控設成允許背景執行、允許自動啟動（ColorOS 各版名稱不同）。",
+                    color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp),
+                )
+            }
         }
         Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!granted || !canWrite) OutlineButton("允許行事曆權限", primary = true) { askCalendar() }
-            if (granted) OutlineButton("現在唸一次", primary = true) { DailyBrief.runNow(ctx) }
+            if (playing) OutlineButton("停止", icon = Glyph.Cross, primary = true) { DailyBrief.stop(ctx) }
+            else if (granted) OutlineButton("現在唸一次", primary = true) { DailyBrief.runNow(ctx) }
+            if (on && kills.isNotEmpty()) OutlineButton("APP 資訊") {
+                runCatching {
+                    ctx.startActivity(Intent(SysSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
             if (on && !battery) OutlineButton("電池不限制") {
                 runCatching {
                     ctx.startActivity(Intent(SysSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

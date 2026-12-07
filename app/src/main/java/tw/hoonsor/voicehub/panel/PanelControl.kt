@@ -26,6 +26,9 @@ object PanelControl {
     /** 面板是否顯示中（設定頁、快速設定磚顯示用） */
     val showing: StateFlow<Boolean> = _showing.asStateFlow()
 
+    /** 面板自己改了設定（在面板上調大小）就加 1：設定頁看到後重讀，避免舊資料蓋回去 */
+    val externalEdits = MutableStateFlow(0)
+
     /** 目前的浮動視窗（只在主執行緒存取） */
     internal var window: PanelWindow? = null
         private set

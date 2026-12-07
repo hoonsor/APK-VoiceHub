@@ -96,6 +96,9 @@ fun PanelScreen() {
     val showing by PanelControl.showing.collectAsState()
     val catalogs by Graph.registry.catalogs.collectAsState()
     LaunchedEffect(Unit) { runCatching { Graph.registry.refresh() } }
+    // 在面板上直接調了大小：重讀設定
+    val externalEdits by PanelControl.externalEdits.collectAsState()
+    LaunchedEffect(externalEdits) { if (externalEdits > 0) config = PanelConfig.parse(s.panelConfig) }
 
     fun save(c: PanelConfig) {
         val n = c.copy(buttons = PanelPaging.normalize(c.buttons))
@@ -311,8 +314,16 @@ private fun LayoutCard(layout: PanelLayout, groups: List<String>, onChange: (Pan
             Spacer(Modifier.width(16.dp))
             Stepper("列", layout.rows) { onChange(layout.copy(rows = it)) }
         }
-        Text("按鈕大小", color = C.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+        var size by remember(layout.sizeDp) { mutableFloatStateOf(layout.sizeDp.toFloat()) }
+        Text("按鈕大小 ${size.toInt()}dp", color = C.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
         ChipRow(PanelLayout.SIZES.map { (dp, name) -> dp.toString() to name }, layout.sizeDp.toString()) { onChange(layout.copy(sizeDp = it.toInt())) }
+        Slider(
+            value = size,
+            onValueChange = { size = tw.hoonsor.voicehub.panel.PanelLogic.snapSize(it).toFloat() },
+            valueRange = tw.hoonsor.voicehub.panel.PanelLogic.MIN_SIZE_DP.toFloat()..tw.hoonsor.voicehub.panel.PanelLogic.MAX_SIZE_DP.toFloat(),
+            onValueChangeFinished = { onChange(layout.copy(sizeDp = size.toInt())) },
+        )
+        Text("面板開著時，也可以直接拖面板右下角的斜線、或用兩指縮放來調大小。", color = C.dim, style = MaterialTheme.typography.bodyMedium)
         ToggleRow("按鈕下方顯示名稱", "", layout.showLabels) { onChange(layout.copy(showLabels = it)) }
         Text("面板不透明度 ${(layout.opacity * 100).toInt()}%", color = C.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
         var op by remember(layout.opacity) { mutableFloatStateOf(layout.opacity) }

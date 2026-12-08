@@ -95,4 +95,18 @@ class PanelModelTest {
             if (req != null) for (i in 0 until req.length()) assertTrue("${p.label} 少了 ${req.getString(i)}", p.params.has(req.getString(i)))
         }
     }
+
+    @Test fun opacityDefaultIsTranslucentAndOldDefaultMigrates() {
+        assertEquals(PanelLayout.DEFAULT_OPACITY, PanelLayout().opacity)
+        // 舊版存的 0.95（沒有 opacityV）＝沒調過 → 換成新預設
+        assertEquals(PanelLayout.DEFAULT_OPACITY, PanelLayout.fromJson(org.json.JSONObject("""{"opacity":0.95}""")).opacity)
+        // 舊版使用者自己調過的值保留
+        assertEquals(0.5f, PanelLayout.fromJson(org.json.JSONObject("""{"opacity":0.5}""")).opacity)
+        // 新版存的 0.95 是使用者自己選的，保留
+        val saved = PanelLayout(opacity = 0.95f).toJson()
+        assertEquals(0.95f, PanelLayout.fromJson(saved).opacity, 0.0001f)
+        // 下限 0.1
+        assertEquals(PanelLayout.MIN_OPACITY, PanelLayout.fromJson(org.json.JSONObject("""{"opacity":0.01,"opacityV":2}""")).opacity)
+        assertEquals(PanelLayout.DEFAULT_OPACITY, PanelLayout.fromJson(org.json.JSONObject("{}")).opacity)
+    }
 }

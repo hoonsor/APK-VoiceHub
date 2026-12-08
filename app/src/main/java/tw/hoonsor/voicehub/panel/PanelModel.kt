@@ -78,23 +78,27 @@ data class PanelButton(
 /**
  * 面板排版。
  * cols × rows＝一頁幾顆（3×2、2×3、1×6、6×1…）；sizeDp＝每顆按鈕的邊長；
- * group＝面板只顯示某個群組（空字串＝全部）；opacity＝面板不透明度 0.3～1。
+ * group＝面板只顯示某個群組（空字串＝全部）；opacity＝面板背景不透明度 0.1～1（預設 0.7 半透明）。
  */
 data class PanelLayout(
     val cols: Int = 3,
     val rows: Int = 2,
     val sizeDp: Int = 64,
     val showLabels: Boolean = true,
-    val opacity: Float = 0.95f,
+    val opacity: Float = DEFAULT_OPACITY,
     val group: String = "",
 ) {
     val perPage: Int get() = (cols.coerceIn(1, MAX) * rows.coerceIn(1, MAX))
 
     fun toJson(): JSONObject = JSONObject().put("cols", cols).put("rows", rows).put("sizeDp", sizeDp)
-        .put("showLabels", showLabels).put("opacity", opacity.toDouble()).put("group", group)
+        .put("showLabels", showLabels).put("opacity", opacity.toDouble()).put("opacityV", 2).put("group", group)
 
     companion object {
         const val MAX = 6
+        /** 背景不透明度：預設半透明（倬 2026-12-08；舊版預設 0.95 看起來是整塊黑色） */
+        const val DEFAULT_OPACITY = 0.7f
+        const val MIN_OPACITY = 0.1f
+        private const val OLD_DEFAULT_OPACITY = 0.95
         val SIZES = listOf(48 to "小", 64 to "中", 80 to "大", 96 to "特大")
 
         fun fromJson(j: JSONObject?): PanelLayout = if (j == null) PanelLayout() else PanelLayout(
@@ -102,9 +106,17 @@ data class PanelLayout(
             rows = j.optInt("rows", 2).coerceIn(1, MAX),
             sizeDp = j.optInt("sizeDp", 64).coerceIn(40, 128),
             showLabels = j.optBoolean("showLabels", true),
-            opacity = j.optDouble("opacity", 0.95).toFloat().coerceIn(0.3f, 1f),
+            opacity = opacityOf(j),
             group = j.optString("group"),
         )
+
+        /** 舊版（沒有 opacityV）還停在舊預設 0.95 的，視為沒調過，換成新的半透明預設 */
+        private fun opacityOf(j: JSONObject): Float {
+            if (!j.has("opacity")) return DEFAULT_OPACITY
+            val v = j.optDouble("opacity", DEFAULT_OPACITY.toDouble())
+            if (!j.has("opacityV") && kotlin.math.abs(v - OLD_DEFAULT_OPACITY) < 0.001) return DEFAULT_OPACITY
+            return (if (v.isFinite()) v.toFloat() else DEFAULT_OPACITY).coerceIn(MIN_OPACITY, 1f)
+        }
     }
 }
 

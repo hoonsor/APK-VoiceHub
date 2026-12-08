@@ -67,6 +67,7 @@ import tw.hoonsor.voicehub.panel.PanelButton
 import tw.hoonsor.voicehub.panel.PanelConfig
 import tw.hoonsor.voicehub.panel.PanelControl
 import tw.hoonsor.voicehub.panel.PanelLayout
+import kotlin.math.roundToInt
 import tw.hoonsor.voicehub.panel.PanelPaging
 import tw.hoonsor.voicehub.panel.PanelPresets
 import tw.hoonsor.voicehub.panel.PanelTileService
@@ -323,11 +324,16 @@ private fun LayoutCard(layout: PanelLayout, groups: List<String>, onChange: (Pan
             valueRange = tw.hoonsor.voicehub.panel.PanelLogic.MIN_SIZE_DP.toFloat()..tw.hoonsor.voicehub.panel.PanelLogic.MAX_SIZE_DP.toFloat(),
             onValueChangeFinished = { onChange(layout.copy(sizeDp = size.toInt())) },
         )
-        Text("面板開著時，也可以直接拖面板右下角的斜線、或用兩指縮放來調大小。", color = C.dim, style = MaterialTheme.typography.bodyMedium)
+        Text("面板開著時，也可以直接拖面板右下角的斜線、或用兩指縮放來調大小；拖面板左右邊框可以加減欄數。", color = C.dim, style = MaterialTheme.typography.bodyMedium)
         ToggleRow("按鈕下方顯示名稱", "", layout.showLabels) { onChange(layout.copy(showLabels = it)) }
-        Text("面板不透明度 ${(layout.opacity * 100).toInt()}%", color = C.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
         var op by remember(layout.opacity) { mutableFloatStateOf(layout.opacity) }
-        Slider(value = op, onValueChange = { op = it }, valueRange = 0.3f..1f, onValueChangeFinished = { onChange(layout.copy(opacity = op)) })
+        Text("面板背景不透明度 ${(op * 100).roundToInt()}%（越往左越透明）", color = C.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+        Slider(
+            value = op,
+            onValueChange = { op = (it * 20).roundToInt() / 20f },
+            valueRange = PanelLayout.MIN_OPACITY..1f,
+            onValueChangeFinished = { onChange(layout.copy(opacity = op)) },
+        )
         if (groups.isNotEmpty()) {
             Text("面板預設顯示", color = C.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
             ChipRow(listOf("" to "全部") + groups.map { it to it }, layout.group) { onChange(layout.copy(group = it)) }

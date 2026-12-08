@@ -125,4 +125,39 @@ class PanelLogicTest {
         assertFalse(PanelLogic.inGrip(390f, 200f, 400, 300, 26))
         assertEquals("按鈕大小 72dp", PanelLogic.sizeText(72))
     }
+
+    @Test fun edgesAndCols() {
+        // 面板 400×300、標題列 40px、邊框區 20px、右下角把手 26px
+        assertEquals(PanelLogic.Zone.GRIP, PanelLogic.zoneAt(390f, 290f, 400, 300, 26, 20, 40))
+        assertEquals(PanelLogic.Zone.LEFT, PanelLogic.zoneAt(10f, 150f, 400, 300, 26, 20, 40))
+        assertEquals(PanelLogic.Zone.RIGHT, PanelLogic.zoneAt(390f, 150f, 400, 300, 26, 20, 40))
+        // 標題列留給拖曳移動
+        assertEquals(PanelLogic.Zone.NONE, PanelLogic.zoneAt(10f, 20f, 400, 300, 26, 20, 40))
+        assertEquals(PanelLogic.Zone.NONE, PanelLogic.zoneAt(200f, 150f, 400, 300, 26, 20, 40))
+        // 一格 70dp：拖過半格（>35）才加一欄
+        assertEquals(3, PanelLogic.colsByDrag(3, 30f, 70f, fromLeft = false, maxCols = 6))
+        assertEquals(4, PanelLogic.colsByDrag(3, 40f, 70f, fromLeft = false, maxCols = 6))
+        assertEquals(2, PanelLogic.colsByDrag(3, -40f, 70f, fromLeft = false, maxCols = 6))
+        // 左邊框往左拖＝加欄
+        assertEquals(5, PanelLogic.colsByDrag(3, -140f, 70f, fromLeft = true, maxCols = 6))
+        assertEquals(1, PanelLogic.colsByDrag(3, 999f, 70f, fromLeft = true, maxCols = 6))
+        assertEquals(4, PanelLogic.colsByDrag(3, 999f, 70f, fromLeft = false, maxCols = 4))
+        assertEquals(3, PanelLogic.colsByDrag(3, Float.NaN, 70f, fromLeft = false, maxCols = 6))
+        // 寬 400dp 的螢幕、64dp 按鈕：(400-40)/70 = 5 欄
+        assertEquals(5, PanelLogic.maxColsFor(400f, 64, 6f, 40f))
+        assertEquals(1, PanelLogic.maxColsFor(50f, 128, 6f, 40f))
+        assertEquals("一頁 4 欄 × 2 列", PanelLogic.colsText(4, 2))
+    }
+
+    @Test fun titleFitsWidth() {
+        val m: (String) -> Float = { it.length * 10f } // 每字 10px
+        assertEquals("全部 · 第 1/3 頁", PanelLogic.fitTitle("", 0, 3, 200f, m))
+        assertEquals("遊戲 2/3", PanelLogic.fitTitle("遊戲", 1, 3, 80f, m))
+        assertEquals("2/3", PanelLogic.fitTitle("遊戲", 1, 3, 40f, m))
+        assertEquals("", PanelLogic.fitTitle("遊戲", 1, 3, 20f, m))
+        // 只有一頁：放不下全名就只顯示群組，再放不下就空白
+        assertEquals("遊戲", PanelLogic.fitTitle("遊戲", 0, 1, 40f, m))
+        assertEquals("", PanelLogic.fitTitle("遊戲", 0, 1, 10f, m))
+        assertEquals("", PanelLogic.fitTitle("", 0, 1, 0f, m))
+    }
 }

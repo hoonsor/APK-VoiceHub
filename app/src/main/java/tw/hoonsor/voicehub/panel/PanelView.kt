@@ -41,6 +41,8 @@ import kotlin.math.roundToInt
  * - 拖曳標題列移動整個視窗；點中間文字在「全部」與各群組之間切換
  * - 按鈕區左右滑動也能換頁
  * - 拖右下角的斜線把手、或兩指縮放，直接調按鈕大小（面板跟著變大變小，放開後存回設定）
+ * - 拖左右邊框調欄數（每拖過半格加減一欄）
+ * - 標題列放不下時只留 ◀ ▶ ✕；背景透明度照設定
  * - 危險動作要 3 秒內按兩次
  * 所有方法都必須在主執行緒呼叫。
  */
@@ -59,8 +61,8 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
         fun stateChanged(page: Int, group: String)
         /** 按 ✕ */
         fun close()
-        /** 在面板上調完大小（放開手指）：存回設定 */
-        fun resized(sizeDp: Int)
+        /** 在面板上調完大小或欄數（放開手指）：存回設定 */
+        fun layoutChanged(sizeDp: Int, cols: Int)
     }
 
     /** 目前頁碼（0 起算） */
@@ -79,11 +81,12 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
     private val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
     private fun dp(v: Float): Int = (v * density).roundToInt()
 
-    private val gapPx = dp(6f)
-    private val minWidthPx = dp(176f)
+    private val gapPx = dp(GAP_DP)
+    /** 沒有按鈕時提示文字的最小寬度 */
+    private val emptyMinWidthPx = dp(160f)
 
     private val bg = GradientDrawable().apply {
-        cornerRadius = dp(16f).toFloat()
+        cornerRadius = dp(14f).toFloat()
         setStroke(max(1, dp(1f)), PANEL_STROKE)
     }
 
@@ -97,7 +100,10 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
         isSingleLine = true
         ellipsize = TextUtils.TruncateAt.END
         layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+        setShadowLayer(dp(2f).toFloat(), 0f, 0f, SHADOW)
         setOnClickListener { cycleGroup() }
+        // 寬度變了（調欄數、調大小）就重新決定標題放得下多少字
+        addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ -> if (r - l != or - ol) post { updateTitle() } }
     }
     private val titleBar = LinearLayout(ctx).apply {
         orientation = HORIZONTAL
@@ -129,18 +135,26 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
     private var messageColor = TEXT
     private var messageSeq = 0
     private var released = false
+    /** 按鈕底色（隨面板背景透明度調整） */
+    private var cellFill = Color.argb(0xD9, 0x2C, 0x30, 0x3A)
 
-    // ── 調大小 ──
+    // ── 調大小／欄數 ──
     private val gripPx = dp(26f)
+    private val edgePx = dp(PanelLogic.EDGE_DP.toFloat())
     private val gripPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = TEXT_DIM
         strokeWidth = max(1f, dp(1.5f).toFloat())
         strokeCap = Paint.Cap.ROUND
     }
-    /** 0＝沒在調、1＝拖右下角、2＝兩指縮放 */
+    /** 0＝沒在調、1＝拖右下角、2＝兩指縮放、3＝拖左邊框、4＝拖右邊框 */
     private var resizeMode = 0
+    /** 按下時落在哪個調整區；手指移動超過 touchSlop 才真的開始調（只是點一下就照常按按鈕） */
+    private var pending = PanelLogic.Zone.NONE
     private var resizeStartDp = 64
     private var resizeDp = 64
+    private var resizeStartCols = 3
+    private var resizeCols = 3
+    private var resizeStartPos = PanelLogic.Pos(0, 0)
     private var resizeDownX = 0f
     private var resizeDownY = 0f
     private var pinchStartDist = 0f
@@ -148,10 +162,11 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
     init {
         orientation = VERTICAL
         background = bg
-        minimumWidth = minWidthPx
         setWillNotDraw(false)
-        // 下方多留一點給右下角的調整把手
-        setPadding(dp(6f), dp(2f), dp(6f), dp(14f))
+        // 最窄也要放得下 ◀ ▶ ✕ 三顆
+        minimumWidth = 3 * dp(BAR_BTN_DP) + 2 * dp(PAD_DP)
+        // 內距盡量窄（倬 2026-12-08）：按鈕離外框只剩 內距＋半個間距
+        setPadding(dp(PAD_DP), 0, dp(PAD_DP), dp(PAD_BOTTOM_DP))
 
         val drag = DragListener()
         titleBar.setOnTouchListener(drag)
@@ -182,12 +197,18 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
 
     // ── 調大小：拖右下角或兩指縮放 ──
 
+    // 右下角、左右邊框：按下時只記住「可能要調」，手指移動超過 touchSlop 才搶走觸控，
+    // 所以邊緣的按鈕照樣點得到（內距變窄後邊框區會蓋到按鈕的邊）。
+    // 兩指：第二根手指放下就開始縮放。
+
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN ->
-                if (PanelLogic.inGrip(e.x, e.y, width, height, gripPx)) { beginResize(1, e); return true }
+            MotionEvent.ACTION_DOWN -> markPending(e)
             MotionEvent.ACTION_POINTER_DOWN ->
                 if (e.pointerCount == 2) { beginResize(2, e); return true }
+            MotionEvent.ACTION_MOVE ->
+                if (resizeMode == 0 && shouldStart(e)) { beginResize(modeOf(pending), e); return true }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> pending = PanelLogic.Zone.NONE
         }
         return resizeMode != 0
     }
@@ -195,49 +216,104 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                // 按在面板空白處（不是按鈕）：也可能接著第二指縮放
-                if (PanelLogic.inGrip(e.x, e.y, width, height, gripPx)) beginResize(1, e)
-                return true
-            }
+            // 按在面板空白處（內距、標題列以外）：也可能接著拖或第二指縮放
+            MotionEvent.ACTION_DOWN -> { markPending(e); return true }
             MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && resizeMode != 2) beginResize(2, e)
             MotionEvent.ACTION_MOVE -> {
-                val layout = config.layout
-                val next = when (resizeMode) {
-                    1 -> PanelLogic.resizeByDrag(resizeStartDp, (e.rawX - resizeDownX) / density, (e.rawY - resizeDownY) / density, layout.cols, layout.rows)
-                    2 -> if (e.pointerCount >= 2 && pinchStartDist > 0f) PanelLogic.resizeByPinch(resizeStartDp, pinchDist(e) / pinchStartDist) else resizeDp
-                    else -> return true
+                if (resizeMode == 0) {
+                    if (shouldStart(e)) beginResize(modeOf(pending), e) else return true
                 }
-                if (next != resizeDp) previewSize(next)
+                onResizeMove(e)
             }
             MotionEvent.ACTION_POINTER_UP -> if (resizeMode == 2 && e.pointerCount <= 2) endResize()
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (resizeMode != 0) endResize()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (resizeMode != 0) endResize()
+                pending = PanelLogic.Zone.NONE
+            }
         }
         return true
     }
 
-    private fun beginResize(mode: Int, e: MotionEvent) {
-        resizeMode = mode
-        resizeStartDp = config.layout.sizeDp
-        resizeDp = resizeStartDp
+    private fun markPending(e: MotionEvent) {
+        pending = PanelLogic.zoneAt(e.x, e.y, width, height, gripPx, edgePx, titleBar.bottom)
         resizeDownX = e.rawX
         resizeDownY = e.rawY
+    }
+
+    /** 按在調整區、而且手指已經移動超過 touchSlop（左右邊框要以水平移動為主） */
+    private fun shouldStart(e: MotionEvent): Boolean {
+        if (pending == PanelLogic.Zone.NONE || e.pointerCount != 1) return false
+        val dx = e.rawX - resizeDownX
+        val dy = e.rawY - resizeDownY
+        if (PanelLogic.isTap(dx, dy, touchSlop)) return false
+        return pending == PanelLogic.Zone.GRIP || abs(dx) > abs(dy)
+    }
+
+    private fun modeOf(zone: PanelLogic.Zone): Int = when (zone) {
+        PanelLogic.Zone.GRIP -> 1
+        PanelLogic.Zone.LEFT -> 3
+        PanelLogic.Zone.RIGHT -> 4
+        PanelLogic.Zone.NONE -> 0
+    }
+
+    private fun onResizeMove(e: MotionEvent) {
+        val layout = config.layout
+        when (resizeMode) {
+            1, 2 -> {
+                val next = if (resizeMode == 1) {
+                    PanelLogic.resizeByDrag(resizeStartDp, (e.rawX - resizeDownX) / density, (e.rawY - resizeDownY) / density, layout.cols, layout.rows)
+                } else if (e.pointerCount >= 2 && pinchStartDist > 0f) {
+                    PanelLogic.resizeByPinch(resizeStartDp, pinchDist(e) / pinchStartDist)
+                } else resizeDp
+                if (next != resizeDp) previewSize(next)
+            }
+            3, 4 -> {
+                val screenWdp = resources.displayMetrics.widthPixels / density
+                val maxCols = PanelLogic.maxColsFor(screenWdp, layout.sizeDp, GAP_DP, 2 * PAD_DP + 2 * PanelLogic.EDGE_DP)
+                val next = PanelLogic.colsByDrag(
+                    resizeStartCols, (e.rawX - resizeDownX) / density, layout.sizeDp + GAP_DP,
+                    fromLeft = resizeMode == 3, maxCols = max(maxCols, resizeStartCols),
+                )
+                if (next != resizeCols) previewCols(next)
+            }
+        }
+    }
+
+    private fun beginResize(mode: Int, e: MotionEvent) {
+        if (mode == 0) return
+        resizeMode = mode
+        pending = PanelLogic.Zone.NONE
+        resizeStartDp = config.layout.sizeDp
+        resizeDp = resizeStartDp
+        resizeStartCols = config.layout.cols
+        resizeCols = resizeStartCols
+        resizeStartPos = host.position()
+        if (mode == 2) {
+            resizeDownX = e.rawX
+            resizeDownY = e.rawY
+        }
         pinchStartDist = if (mode == 2 && e.pointerCount >= 2) pinchDist(e) else 0f
         parent?.requestDisallowInterceptTouchEvent(true)
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        showMessage(PanelLogic.sizeText(resizeDp), TEXT, 60_000L)
+        showMessage(resizeText(), TEXT, 60_000L)
+        invalidate()
     }
 
+    private fun resizeText(): String =
+        if (resizeMode >= 3) PanelLogic.colsText(resizeCols, config.layout.rows) else PanelLogic.sizeText(resizeDp)
+
     private fun endResize() {
-        val changed = resizeDp != resizeStartDp
+        val changed = resizeDp != resizeStartDp || resizeCols != resizeStartCols
+        val text = resizeText()
         resizeMode = 0
         pinchStartDist = 0f
         message = null
         messageSeq++
         updateTitle()
+        invalidate()
         if (changed) {
-            showMessage(PanelLogic.sizeText(resizeDp), GREEN, PanelLogic.MESSAGE_MS)
-            host.resized(resizeDp)
+            showMessage(text, GREEN, PanelLogic.MESSAGE_MS)
+            host.layoutChanged(resizeDp, resizeCols)
         }
     }
 
@@ -259,16 +335,41 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
 
+    /** 拖左右邊框時即時改欄數（還沒存檔）；拖左邊框時右邊框固定不動 */
+    private fun previewCols(cols: Int) {
+        val old = resizeCols
+        resizeCols = cols
+        config = config.copy(layout = config.layout.copy(cols = cols))
+        if (resizeMode == 3) {
+            val pitchPx = dp(config.layout.sizeDp.toFloat()) + gapPx
+            val p = host.position()
+            host.moveTo(p.x - (cols - old) * pitchPx, p.y)
+        }
+        render()
+        message = PanelLogic.colsText(cols, config.layout.rows)
+        updateTitle()
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
-        // 右下角三條斜線：調大小的把手
-        val r = width - dp(7f).toFloat()
-        val b = height - dp(5f).toFloat()
-        gripPaint.alpha = if (resizeMode != 0) 0xFF else 0x99
+        // 右下角三條斜線：調大小的把手（內距變窄，畫小一點貼著角落）
+        val r = width - dp(3.5f).toFloat()
+        val b = height - dp(3f).toFloat()
+        gripPaint.alpha = if (resizeMode == 1 || resizeMode == 2) 0xFF else 0x99
         for (i in 1..3) {
-            val o = dp(3.5f * i).toFloat()
+            val o = dp(2.6f * i).toFloat()
             canvas.drawLine(r - o, b, r, b - o, gripPaint)
         }
+        // 左右邊框中間的短直線：提示可以拖來調欄數
+        val top = titleBar.bottom.toFloat()
+        val cy = (top + height) / 2f
+        val half = dp(9f).toFloat()
+        val inset = max(1f, dp(1.5f).toFloat())
+        gripPaint.alpha = if (resizeMode == 3) 0xFF else 0x66
+        canvas.drawLine(inset, cy - half, inset, cy + half, gripPaint)
+        gripPaint.alpha = if (resizeMode == 4) 0xFF else 0x66
+        canvas.drawLine(width - inset, cy - half, width - inset, cy + half, gripPaint)
     }
 
     // ── 畫面 ──
@@ -284,7 +385,10 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
         pageCount = PanelPaging.pageCount(items.size, per)
         page = page.coerceIn(0, pageCount - 1)
 
-        bg.setColor(Color.argb((layout.opacity.coerceIn(0.3f, 1f) * 255).roundToInt(), 0x1C, 0x1F, 0x26))
+        val opacity = layout.opacity.coerceIn(PanelLayout.MIN_OPACITY, 1f)
+        bg.setColor(Color.argb((opacity * 255).roundToInt(), 0x1C, 0x1F, 0x26))
+        // 背景很透明時按鈕底色深一點，桌布再花也看得到按鈕
+        cellFill = Color.argb(((0.35f + 0.55f * opacity) * 255).roundToInt(), 0x2C, 0x30, 0x3A)
         val multi = pageCount > 1
         listOf(prevBtn, nextBtn).forEach {
             it.alpha = if (multi) 1f else 0.3f
@@ -303,7 +407,7 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
             emptyView.visibility = VISIBLE
             emptyView.text = if (config.visible("").isEmpty()) "還沒有按鈕，到語音總控的「按鈕」分頁新增"
             else "「${PanelLogic.groupName(group)}」群組沒有按鈕，點上方文字切換群組"
-            emptyView.layoutParams = (emptyView.layoutParams as LayoutParams).apply { width = max(gridW, minWidthPx - paddingLeft - paddingRight) }
+            emptyView.layoutParams = (emptyView.layoutParams as LayoutParams).apply { width = max(gridW, emptyMinWidthPx) }
             emptyView.minHeight = gridH
             return
         }
@@ -332,7 +436,10 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
 
     private fun updateTitle() {
         val m = message
-        titleView.text = m ?: PanelLogic.title(group, page, pageCount)
+        // 暫時訊息（結果、再按一次確認、調整中的大小）一律顯示，放不下就截斷；
+        // 平常的「群組 · 第幾頁」放得下才顯示，窄的時候只留 ◀ ▶ ✕
+        val avail = (titleView.width - titleView.paddingLeft - titleView.paddingRight).toFloat()
+        titleView.text = m ?: if (titleView.width == 0) "" else PanelLogic.fitTitle(group, page, pageCount, avail) { titleView.paint.measureText(it) }
         titleView.setTextColor(if (m != null) messageColor else TEXT)
     }
 
@@ -508,7 +615,8 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
         setTextColor(TEXT)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         gravity = Gravity.CENTER
-        layoutParams = LayoutParams(dp(32f), LayoutParams.MATCH_PARENT)
+        setShadowLayer(dp(2f).toFloat(), 0f, 0f, SHADOW)
+        layoutParams = LayoutParams(dp(BAR_BTN_DP), LayoutParams.MATCH_PARENT)
         setOnClickListener { onClick() }
     }
 
@@ -591,13 +699,14 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
         private val radius = dp(12f).toFloat()
         private val rect = RectF()
         private val dst = Rect()
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CELL_FILL }
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cellFill }
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val bmpPaint = Paint().apply { isFilterBitmap = !button.icon.pixelate }
         private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = TEXT
             textAlign = Paint.Align.CENTER
             textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 10f, ctx.resources.displayMetrics)
+            setShadowLayer(dp(1.5f).toFloat(), 0f, 0f, SHADOW)
         }
         private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = TEXT
@@ -651,7 +760,13 @@ class PanelView(ctx: Context, private val host: Host) : LinearLayout(ctx) {
         val TEXT = Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
         val TEXT_DIM = Color.argb(0xB3, 0xFF, 0xFF, 0xFF)
         val PANEL_STROKE = Color.argb(0x40, 0xFF, 0xFF, 0xFF)
-        val CELL_FILL = Color.argb(0x26, 0xFF, 0xFF, 0xFF)
+        val SHADOW = Color.argb(0xAA, 0x00, 0x00, 0x00)
+        /** 面板內距（左右、下方）與按鈕間距，dp */
+        const val PAD_DP = 2f
+        const val PAD_BOTTOM_DP = 4f
+        const val GAP_DP = 6f
+        /** 標題列 ◀ ▶ ✕ 每顆的寬度 */
+        const val BAR_BTN_DP = 30f
         val CELL_STROKE = Color.argb(0x1F, 0xFF, 0xFF, 0xFF)
         val GREEN = Color.rgb(0x4A, 0xDE, 0x80)
         val RED = Color.rgb(0xF8, 0x71, 0x71)

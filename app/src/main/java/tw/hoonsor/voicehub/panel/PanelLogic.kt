@@ -153,4 +153,56 @@ object PanelLogic {
         x >= w - gripPx && y >= h - gripPx && x <= w && y <= h
 
     fun sizeText(dp: Int): String = "按鈕大小 ${dp}dp"
+
+    // ── 拖左右邊框調欄數（倬 2026-12-08）──
+
+    /** 左右邊框可以抓的寬度（從面板邊緣往內算） */
+    const val EDGE_DP = 18
+
+    /** 手指按下的位置屬於哪個調整區 */
+    enum class Zone { NONE, GRIP, LEFT, RIGHT }
+
+    /**
+     * 判斷按下的位置（相對面板左上角，px）：右下角＝調大小把手；
+     * 標題列以下、靠左右邊緣 [edgePx] 內＝調欄數；標題列（y < [topPx]）留給拖曳移動。
+     */
+    fun zoneAt(x: Float, y: Float, w: Int, h: Int, gripPx: Int, edgePx: Int, topPx: Int): Zone = when {
+        inGrip(x, y, w, h, gripPx) -> Zone.GRIP
+        y < topPx || y > h -> Zone.NONE
+        x <= edgePx && x >= 0f -> Zone.LEFT
+        x >= w - edgePx && x <= w -> Zone.RIGHT
+        else -> Zone.NONE
+    }
+
+    /**
+     * 拖左右邊框：每拖過半格就加減一欄。拖右邊框往右＝加欄；拖左邊框往左＝加欄。
+     * [pitchDp]＝一格寬（按鈕＋間距），結果夾在 1～[maxCols]。
+     */
+    fun colsByDrag(startCols: Int, dxDp: Float, pitchDp: Float, fromLeft: Boolean, maxCols: Int): Int {
+        val d = if (fromLeft) -dxDp else dxDp
+        val steps = if (pitchDp > 0f && d.isFinite()) (d / pitchDp).roundToInt() else 0
+        return (startCols + steps).coerceIn(1, max(1, maxCols))
+    }
+
+    /** 螢幕寬度放得下幾欄（最多 [PanelLayout.MAX]），[chromeDp]＝面板左右內距與邊框 */
+    fun maxColsFor(screenWdp: Float, sizeDp: Int, gapDp: Float, chromeDp: Float): Int =
+        ((screenWdp - chromeDp) / (sizeDp + gapDp)).toInt().coerceIn(1, PanelLayout.MAX)
+
+    fun colsText(cols: Int, rows: Int): String = "一頁 $cols 欄 × $rows 列"
+
+    /**
+     * 標題列放得下什麼就顯示什麼（倬 2026-12-08：窄的時候只留 ◀ ▶ ✕）：
+     * 「全部 · 第 1/3 頁」→「全部 1/3」→「1/3」→ 不顯示。
+     * [measure] 回傳文字寬度（px），[availPx] 是標題可用寬度。
+     */
+    fun fitTitle(group: String, page: Int, pageCount: Int, availPx: Float, measure: (String) -> Float): String {
+        val n = max(1, pageCount)
+        val p = page.coerceIn(0, n - 1) + 1
+        val candidates = buildList {
+            add(title(group, page, pageCount))
+            add(if (n > 1) "${groupName(group)} $p/$n" else groupName(group))
+            if (n > 1) add("$p/$n")
+        }
+        return candidates.firstOrNull { measure(it) <= availPx } ?: ""
+    }
 }

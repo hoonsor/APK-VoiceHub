@@ -324,7 +324,7 @@ private fun LayoutCard(layout: PanelLayout, groups: List<String>, onChange: (Pan
             valueRange = tw.hoonsor.voicehub.panel.PanelLogic.MIN_SIZE_DP.toFloat()..tw.hoonsor.voicehub.panel.PanelLogic.MAX_SIZE_DP.toFloat(),
             onValueChangeFinished = { onChange(layout.copy(sizeDp = size.toInt())) },
         )
-        Text("面板開著時，也可以直接拖面板右下角的斜線、或用兩指縮放來調大小；拖面板左右邊框可以加減欄數。", color = C.dim, style = MaterialTheme.typography.bodyMedium)
+        Text("面板開著時，也可以直接拖面板右下角的斜線、或用兩指縮放來調大小；拖面板左右邊框可以加減欄數、拖下邊框可以加減列數。", color = C.dim, style = MaterialTheme.typography.bodyMedium)
         ToggleRow("按鈕下方顯示名稱", "", layout.showLabels) { onChange(layout.copy(showLabels = it)) }
         var op by remember(layout.opacity) { mutableFloatStateOf(layout.opacity) }
         Text("面板背景不透明度 ${(op * 100).roundToInt()}%（越往左越透明）", color = C.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))

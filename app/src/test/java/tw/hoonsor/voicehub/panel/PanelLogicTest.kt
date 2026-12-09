@@ -131,9 +131,15 @@ class PanelLogicTest {
         assertEquals(PanelLogic.Zone.GRIP, PanelLogic.zoneAt(390f, 290f, 400, 300, 26, 20, 40))
         assertEquals(PanelLogic.Zone.LEFT, PanelLogic.zoneAt(10f, 150f, 400, 300, 26, 20, 40))
         assertEquals(PanelLogic.Zone.RIGHT, PanelLogic.zoneAt(390f, 150f, 400, 300, 26, 20, 40))
-        // 標題列留給拖曳移動
-        assertEquals(PanelLogic.Zone.NONE, PanelLogic.zoneAt(10f, 20f, 400, 300, 26, 20, 40))
+        // 標題列（含左右兩端的 ◀ ✕）＝拖曳移動視窗
+        assertEquals(PanelLogic.Zone.MOVE, PanelLogic.zoneAt(10f, 20f, 400, 300, 26, 20, 40))
+        assertEquals(PanelLogic.Zone.MOVE, PanelLogic.zoneAt(395f, 5f, 400, 300, 26, 20, 40))
         assertEquals(PanelLogic.Zone.NONE, PanelLogic.zoneAt(200f, 150f, 400, 300, 26, 20, 40))
+        // 下緣＝調列數；左下角算左邊框；面板外面不算
+        assertEquals(PanelLogic.Zone.BOTTOM, PanelLogic.zoneAt(200f, 290f, 400, 300, 26, 20, 40))
+        assertEquals(PanelLogic.Zone.LEFT, PanelLogic.zoneAt(10f, 290f, 400, 300, 26, 20, 40))
+        assertEquals(PanelLogic.Zone.NONE, PanelLogic.zoneAt(200f, 301f, 400, 300, 26, 20, 40))
+        assertEquals(PanelLogic.Zone.NONE, PanelLogic.zoneAt(-1f, 20f, 400, 300, 26, 20, 40))
         // 一格 70dp：拖過半格（>35）才加一欄
         assertEquals(3, PanelLogic.colsByDrag(3, 30f, 70f, fromLeft = false, maxCols = 6))
         assertEquals(4, PanelLogic.colsByDrag(3, 40f, 70f, fromLeft = false, maxCols = 6))
@@ -147,6 +153,24 @@ class PanelLogicTest {
         assertEquals(5, PanelLogic.maxColsFor(400f, 64, 6f, 40f))
         assertEquals(1, PanelLogic.maxColsFor(50f, 128, 6f, 40f))
         assertEquals("一頁 4 欄 × 2 列", PanelLogic.colsText(4, 2))
+    }
+
+    @Test fun dragDirectionPerZone() {
+        val slop = 8
+        // 沒超過 touchSlop：只是點一下，不開始拖
+        assertEquals(false, PanelLogic.dragStarts(PanelLogic.Zone.MOVE, 3f, 3f, slop))
+        // 標題列、右下角：任何方向都算
+        assertEquals(true, PanelLogic.dragStarts(PanelLogic.Zone.MOVE, 0f, 20f, slop))
+        assertEquals(true, PanelLogic.dragStarts(PanelLogic.Zone.GRIP, 20f, 0f, slop))
+        // 左右邊框要水平、下邊框要垂直
+        assertEquals(true, PanelLogic.dragStarts(PanelLogic.Zone.LEFT, 20f, 5f, slop))
+        assertEquals(false, PanelLogic.dragStarts(PanelLogic.Zone.RIGHT, 5f, 20f, slop))
+        assertEquals(true, PanelLogic.dragStarts(PanelLogic.Zone.BOTTOM, 5f, 20f, slop))
+        assertEquals(false, PanelLogic.dragStarts(PanelLogic.Zone.BOTTOM, 20f, 5f, slop))
+        assertEquals(false, PanelLogic.dragStarts(PanelLogic.Zone.NONE, 50f, 50f, slop))
+        // 下邊框往下拖過半格加一列、往上減一列
+        assertEquals(3, PanelLogic.colsByDrag(2, 40f, 70f, fromLeft = false, maxCols = 6))
+        assertEquals(1, PanelLogic.colsByDrag(2, -40f, 70f, fromLeft = false, maxCols = 6))
     }
 
     @Test fun titleFitsWidth() {

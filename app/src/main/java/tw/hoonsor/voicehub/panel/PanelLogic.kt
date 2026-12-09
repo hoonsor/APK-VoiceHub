@@ -160,18 +160,29 @@ object PanelLogic {
     const val EDGE_DP = 18
 
     /** 手指按下的位置屬於哪個調整區 */
-    enum class Zone { NONE, GRIP, LEFT, RIGHT }
+    enum class Zone { NONE, GRIP, LEFT, RIGHT, BOTTOM, MOVE }
 
     /**
      * 判斷按下的位置（相對面板左上角，px）：右下角＝調大小把手；
-     * 標題列以下、靠左右邊緣 [edgePx] 內＝調欄數；標題列（y < [topPx]）留給拖曳移動。
+     * 標題列（y < [topPx]，含 ◀ ▶ ✕）＝拖曳移動視窗；
+     * 標題列以下、靠左右邊緣 [edgePx] 內＝調欄數；靠下緣＝調列數（左右下角算左右邊框）。
      */
     fun zoneAt(x: Float, y: Float, w: Int, h: Int, gripPx: Int, edgePx: Int, topPx: Int): Zone = when {
         inGrip(x, y, w, h, gripPx) -> Zone.GRIP
-        y < topPx || y > h -> Zone.NONE
-        x <= edgePx && x >= 0f -> Zone.LEFT
-        x >= w - edgePx && x <= w -> Zone.RIGHT
+        x < 0f || x > w || y < 0f || y > h -> Zone.NONE
+        y < topPx -> Zone.MOVE
+        x <= edgePx -> Zone.LEFT
+        x >= w - edgePx -> Zone.RIGHT
+        y >= h - edgePx -> Zone.BOTTOM
         else -> Zone.NONE
+    }
+
+    /** 拖曳要不要開始：右下角與標題列任何方向都算；左右邊框要以水平為主、下邊框要以垂直為主 */
+    fun dragStarts(zone: Zone, dx: Float, dy: Float, slop: Int): Boolean = when {
+        zone == Zone.NONE || isTap(dx, dy, slop) -> false
+        zone == Zone.LEFT || zone == Zone.RIGHT -> abs(dx) > abs(dy)
+        zone == Zone.BOTTOM -> abs(dy) > abs(dx)
+        else -> true
     }
 
     /**

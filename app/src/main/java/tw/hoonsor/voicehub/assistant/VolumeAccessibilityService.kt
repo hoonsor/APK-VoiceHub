@@ -21,7 +21,7 @@ class VolumeAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         tw.hoonsor.log.HLog.i("Service", "音量鍵無障礙服務連上")
         core = VolumeGestureCore(this, "無障礙").also {
-            it.enabled = Graph.settings.volumeGesture
+            it.enabled = Graph.settings.volumeListening
             it.register()
         }
         instance = this
@@ -43,7 +43,7 @@ class VolumeAccessibilityService : AccessibilityService() {
     fun reload() {
         core?.apply {
             reload()
-            enabled = Graph.settings.volumeGesture
+            enabled = Graph.settings.volumeListening
         }
     }
 

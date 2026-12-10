@@ -565,6 +565,9 @@ fun SettingsScreen() {
         SectionTitle("音量鍵叫出（藍牙耳機也可以）")
         VolumeGestureCard()
 
+        SectionTitle("音量鍵快捷動作")
+        VolumeBindingCard()
+
         SectionTitle("指令模式（浮動小圓點）")
         CommandModeCard()
 
@@ -627,11 +630,20 @@ private fun VolumeGestureCard() {
             VolumeGestureService.sync(ctx)
         }
         Text("按法", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
+        var patternNote by remember { mutableStateOf("") }
         ChipRow(VolumePattern.entries.map { it.name to it.label }, pattern) {
+            // 不能跟音量鍵快捷動作用同一個按法
+            val taken = tw.hoonsor.voicehub.voice.VolumeBindings.takenBy(it, tw.hoonsor.voicehub.voice.VolumeBindings.parse(s.volumeBindings))
+            if (taken != null) {
+                patternNote = "「${VolumePattern.of(it).label}」已經綁給快捷動作「${taken.displayName}」，請先到下面改掉那一組"
+                return@ChipRow
+            }
+            patternNote = ""
             pattern = it
             s.volumePattern = it
             VolumeGestureService.sync(ctx)
         }
+        if (patternNote.isNotBlank()) Text(patternNote, color = C.warn, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
         Text("按的速度", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
         var speed by remember { mutableStateOf(s.volumeSpeed) }
         ChipRow(VolumeSpeed.entries.map { it.name to it.label }, speed) {
@@ -645,7 +657,8 @@ private fun VolumeGestureCard() {
             color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp),
         )
         LockLaunchRow()
-        if (on) {
+        // 只開快捷動作、沒開叫出時也要看得到權限狀態與偵測紀錄
+        if (on || remember(tick) { s.hasVolumeBindings }) {
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StatusDot(running)

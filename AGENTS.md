@@ -32,8 +32,11 @@ app/src/main/java/tw/hoonsor/voicehub/
 │  ├─ AssistantActivity    半透明疊層；桌面圖示／ACTION_ASSIST／快速設定磚都進這裡
 │  ├─ AssistantViewModel   狀態機 IDLE→LISTENING→TRANSCRIBING→THINKING→EXECUTING→SPEAKING
 │  ├─ AssistantScreen      極光光影（Canvas＋blur）、泡泡、動作晶片、確認列、文字輸入
-│  └─ VoiceServices        VoiceInteractionService/Session（預設數位助理）、Stub RecognitionService、TileService
-├─ voice/                 MicRecorder（AudioRecord 16k＋Vad）、SystemStt、Speaker（TTS）、Vad／Wav（純邏輯）
+│  ├─ VoiceServices        VoiceInteractionService/Session（預設數位助理）、Stub RecognitionService、TileService
+│  └─ VolumeGesture*       音量鍵：VolumeGestureCore（廣播＋無障礙按鍵兩個來源）同時偵測「叫出語音總控」與各組快捷動作，
+│                          快捷動作由 VolumeShortcutRunner 直接執行 Agent 動作（NEEDS_UI 用無障礙服務開畫面，失敗發通知）
+├─ voice/                 MicRecorder（AudioRecord 16k＋Vad）、SystemStt、Speaker（TTS）、Vad／Wav（純邏輯）；
+│                         VolumeGesture（按法、單一偵測器）、VolumeBindings（快捷動作設定＋多偵測器分派，純邏輯，VolumeBindingsTest）
 ├─ ai/                    LlmClient（OpenAI 相容 chat、/models、Whisper 轉錄）、Planner（提示詞＋JSON 解析，純邏輯）
 ├─ agent/                 AgentModels（協定）、BuiltinCatalog（內建動作規格）、BuiltinActions（Intent 執行）、
 │                         ToolRegistry（探索其他 APP＋分派）、Orchestrator（一句話的完整流程）、

@@ -23,12 +23,15 @@ import android.provider.Settings as SysSettings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import tw.hoonsor.voicehub.Graph
 import tw.hoonsor.voicehub.R
-import tw.hoonsor.voicehub.voice.VolumeGestureDetector
+import tw.hoonsor.voicehub.voice.VolumeBinding
+import tw.hoonsor.voicehub.voice.VolumeBindings
+import tw.hoonsor.voicehub.voice.VolumeGestureDispatcher
 import tw.hoonsor.voicehub.voice.VolumePattern
 import tw.hoonsor.voicehub.voice.VolumeSpeed
 import java.text.SimpleDateFormat
@@ -39,9 +42,11 @@ import java.util.Locale
  * 音量鍵手勢的偵測與叫出，前台服務和無障礙服務共用。
  * 來源有兩種：系統的「媒體音量改變」廣播（藍牙耳機的絕對音量只有這個），
  * 以及無障礙服務收到的實體音量鍵（時間是按下當下，不會因為 ColorOS 延遲送達而失準）。
+ * 同時偵測「叫出語音總控」與每一組開著的快捷動作（VolumeGestureDispatcher），任一組成功就清空全部。
  */
 class VolumeGestureCore(private val ctx: Context, private val source: String) {
     private val audio = ctx.getSystemService(AudioManager::class.java)
+    /** key＝null 是「叫出語音總控」，其他是快捷動作 */
     private var detector = newDetector()
     /** 自己還原音量時會再收到廣播，這段時間內忽略 */
     private var ignoreUntil = 0L
@@ -82,7 +87,16 @@ class VolumeGestureCore(private val ctx: Context, private val source: String) {
         detector = newDetector().also { it.sync(audio.getStreamVolume(AudioManager.STREAM_MUSIC)) }
     }
 
-    private fun newDetector() = VolumeGestureDetector(VolumePattern.of(Graph.settings.volumePattern), VolumeSpeed.of(Graph.settings.volumeSpeed))
+    private fun newDetector(): VolumeGestureDispatcher<VolumeBinding?> {
+        val s = Graph.settings
+        val entries = mutableListOf<Pair<VolumeBinding?, VolumePattern>>()
+        // 叫出語音總控排第一：設定重複時（例如還原舊備份）以它為準
+        if (s.volumeGesture) entries += null to VolumePattern.of(s.volumePattern)
+        VolumeBindings.parse(s.volumeBindings).filter { it.enabled }.forEach { b ->
+            VolumePattern.orNull(b.pattern)?.let { entries += b to it }
+        }
+        return VolumeGestureDispatcher(entries, VolumeSpeed.of(s.volumeSpeed))
+    }
 
     /** 無障礙服務收到實體音量鍵（按下那一刻，音量還沒變）；dir：+1 加、-1 減，eventTime 是 KeyEvent 的 uptimeMillis */
     fun onKey(dir: Int, eventTime: Long) {
@@ -97,22 +111,38 @@ class VolumeGestureCore(private val ctx: Context, private val source: String) {
     }
 
     private fun handle(before: Int, after: Int, at: Long, what: String, observed: Boolean = false) {
-        val original = if (observed) detector.feedObserved(before, after, at) else detector.feed(before, after, at)
-        if (original == null) {
+        val match = if (observed) detector.feedObserved(before, after, at) else detector.feed(before, after, at)
+        if (match == null) {
             VolumeGestureService.log("[$source] $what")
+            return
+        }
+        val binding = match.key
+        if (binding != null) {
+            // 快捷動作：鎖定時照樣執行（不受「螢幕鎖定時叫出」限制），目標 APP 的畫面自己會處理鎖定畫面
+            val locked = runCatching { LockLaunch.locked(ctx) }.getOrDefault(false)
+            restore(match.original)
+            Graph.appScope.launch {
+                runCatching { VolumeShortcutRunner.run(ctx, binding, "[$source] 按法${match.pattern.short}", locked) }
+                    .onFailure { VolumeGestureService.log("[$source] 按法${match.pattern.short}：執行 ${binding.displayName} → 失敗：${it.javaClass.simpleName}") }
+            }
             return
         }
         if (!LockLaunch.allowed(ctx)) {
             VolumeGestureService.log("[$source] $what：按法正確，但螢幕鎖定中，不叫出（設定可改）")
             return
         }
+        restore(match.original)
+        VolumeGestureService.log("[$source] $what：按法正確，叫出語音總控（${launch()}）")
+    }
+
+    /** 把音量還原到這組按法第一下之前 */
+    private fun restore(original: Int) {
         ignoreUntil = SystemClock.elapsedRealtime() + 1000
         // 按鍵事件比音量變化早到，等系統把最後一下套用完再還原
         main.postDelayed({
             runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, original, 0) }
             detector.sync(original)
         }, 250)
-        VolumeGestureService.log("[$source] $what：按法正確，叫出語音總控（${launch()}）")
     }
 
     private fun launch(): String = AssistantLauncher.launch(ctx, VolumeGestureService::log)
@@ -176,11 +206,17 @@ class VolumeGestureService : Service() {
             description = "音量鍵手勢需要的常駐通知，可以在系統設定把這個類別收起來"
             setShowBadge(false)
         })
-        val pattern = VolumePattern.of(Graph.settings.volumePattern)
+        val s = Graph.settings
+        val shortcuts = VolumeBindings.parse(s.volumeBindings).filter { it.enabled }
+        val text = listOfNotNull(
+            if (s.volumeGesture) "按「${VolumePattern.of(s.volumePattern).label}」叫出語音總控" else null,
+            shortcuts.takeIf { it.isNotEmpty() }?.let { list -> list.joinToString("、") { "「${VolumePattern.of(it.pattern).short}」${it.actionTitle.ifBlank { it.action }}" } },
+        ).joinToString("；")
         return Notification.Builder(this, CHANNEL_IDLE)
             .setSmallIcon(R.drawable.ic_tile)
             .setContentTitle("音量鍵待命中")
-            .setContentText("音量鍵按「${pattern.label}」叫出語音總控")
+            .setContentText(text.ifBlank { "音量鍵待命中" })
+            .setStyle(Notification.BigTextStyle().bigText(text.ifBlank { "音量鍵待命中" }))
             .setContentIntent(openAssistant(this))
             .setOngoing(true)
             .build()
@@ -242,7 +278,7 @@ class VolumeGestureService : Service() {
         /** 依設定開或關。從背景（開機、更新後）啟動被系統拒絕時不當掉，等下次打開 APP 再啟動 */
         fun sync(context: Context) {
             val intent = Intent(context, VolumeGestureService::class.java)
-            if (Graph.settings.volumeGesture) {
+            if (Graph.settings.volumeListening) {
                 runCatching { context.startForegroundService(intent) }
                     .onFailure { log("無法啟動待命服務：${it.javaClass.simpleName}（打開語音總控一次即可）") }
             } else {

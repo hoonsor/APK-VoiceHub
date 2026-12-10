@@ -113,6 +113,16 @@ class Settings(context: Context) {
     var volumeSpeed: String
         get() = p.getString("volumeSpeed", "FAST") ?: "FAST"
         set(v) = p.edit().putString("volumeSpeed", v).apply()
+    /** 音量鍵快捷動作（JSON 陣列，見 voice.VolumeBindings）：某個按法直接執行某個 APP 的動作 */
+    var volumeBindings: String
+        get() = p.getString("volumeBindings", "[]") ?: "[]"
+        set(v) = p.edit().putString("volumeBindings", v).apply()
+    /** 有開著的快捷動作 */
+    val hasVolumeBindings: Boolean
+        get() = tw.hoonsor.voicehub.voice.VolumeBindings.parse(volumeBindings).any { it.enabled }
+    /** 音量鍵待命要不要跑：叫出語音總控開著，或有開著的快捷動作 */
+    val volumeListening: Boolean
+        get() = volumeGesture || hasVolumeBindings
     /** 音量鍵的無障礙服務曾經開過；之後發現被關掉（ColorOS 更新 APP 後常這樣）就提醒一次 */
     var volumeA11yWasOn: Boolean
         get() = p.getBoolean("volumeA11yWasOn", false)

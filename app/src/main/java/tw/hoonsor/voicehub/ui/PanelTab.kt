@@ -112,9 +112,7 @@ fun PanelScreen() {
         // ---- 面板開關 ----
         Card {
             Text("按鈕面板", color = C.text, style = MaterialTheme.typography.titleMedium)
-            Text(
-                "把常用功能放成一排按鈕，浮在螢幕上方，按一下就執行。從通知列下拉的快速設定磚「按鈕面板」開關；面板可拖曳標題列移動、左右箭頭換頁、點中間文字切換群組。",
-                color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp),
+            HelpText("把常用功能放成一排按鈕，浮在螢幕上方，按一下就執行。從通知列下拉的快速設定磚「按鈕面板」開關；面板可拖曳標題列移動、左右箭頭換頁、點中間文字切換群組。", Modifier.padding(top = 4.dp),
             )
             if (!PanelControl.canDraw(ctx)) {
                 Text("要先允許「顯示在其他應用程式上層」，按「顯示面板」會帶你去設定。", color = C.warn, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
@@ -136,7 +134,10 @@ fun PanelScreen() {
         }
 
         // ---- 排版 ----
-        LayoutCard(config.layout, config.groups()) { save(config.copy(layout = it)) }
+        val lay = config.layout
+        FoldSection("panel", "layout", "排版與外觀", "${lay.cols} 欄 × ${lay.rows} 列 · 按鈕 ${lay.sizeDp}dp · 不透明度 ${(lay.opacity * 100).roundToInt()}%") {
+            LayoutCard(config.layout, config.groups()) { save(config.copy(layout = it)) }
+        }
 
         // ---- 按鈕清單 ----
         Card {
@@ -144,7 +145,7 @@ fun PanelScreen() {
                 Text("按鈕（${config.buttons.size} 個）", color = C.text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 OutlineButton("新增按鈕", icon = Glyph.Check, primary = true) { adding = true }
             }
-            Text("長按左邊的 ≡ 上下拖曳排序；群組右邊的 ▲▼ 整組移動。面板上的順序就是這裡的順序。", color = C.dim, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+            HelpText("長按左邊的 ≡ 上下拖曳排序；群組右邊的 ▲▼ 整組移動。面板上的順序就是這裡的順序。", Modifier.padding(top = 4.dp), label = "排序方式")
             val tags = config.tags()
             if (tags.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
@@ -302,7 +303,6 @@ private fun ButtonRow(
 @Composable
 private fun LayoutCard(layout: PanelLayout, groups: List<String>, onChange: (PanelLayout) -> Unit) {
     Card {
-        Text("排版", color = C.text, style = MaterialTheme.typography.titleMedium)
         Text("一頁 ${layout.cols} 欄 × ${layout.rows} 列＝${layout.perPage} 個按鈕，超過的放到下一頁。", color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             LAYOUT_PRESETS.forEach { (c, r) ->
@@ -324,7 +324,7 @@ private fun LayoutCard(layout: PanelLayout, groups: List<String>, onChange: (Pan
             valueRange = tw.hoonsor.voicehub.panel.PanelLogic.MIN_SIZE_DP.toFloat()..tw.hoonsor.voicehub.panel.PanelLogic.MAX_SIZE_DP.toFloat(),
             onValueChangeFinished = { onChange(layout.copy(sizeDp = size.toInt())) },
         )
-        Text("面板開著時，也可以直接拖面板右下角的斜線、或用兩指縮放來調大小；拖面板左右邊框可以加減欄數、拖下邊框可以加減列數。", color = C.dim, style = MaterialTheme.typography.bodyMedium)
+        HelpText("面板開著時，也可以直接拖面板右下角的斜線、或用兩指縮放來調大小；拖面板左右邊框可以加減欄數、拖下邊框可以加減列數。", label = "在面板上直接調")
         ToggleRow("按鈕下方顯示名稱", "", layout.showLabels) { onChange(layout.copy(showLabels = it)) }
         var op by remember(layout.opacity) { mutableFloatStateOf(layout.opacity) }
         Text("面板背景不透明度 ${(op * 100).roundToInt()}%（越往左越透明）", color = C.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))

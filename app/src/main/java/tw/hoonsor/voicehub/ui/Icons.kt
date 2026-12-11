@@ -45,6 +45,7 @@ object Glyph {
         "M12,2.8v2.4M12,18.8v2.4M2.8,12h2.4M18.8,12h2.4M5.5,5.5l1.7,1.7M16.8,16.8l1.7,1.7M5.5,18.5l1.7,-1.7M16.8,7.2l1.7,-1.7",
     )
     val Check = line("check", "M5,12.5l4.5,4.5l9.5,-10")
+    val Chevron = line("chevron", "M6.5,9.5l5.5,5.5l5.5,-5.5")
     val Cross = line("cross", "M7,7l10,10M17,7l-10,10")
     val Bolt = line("bolt", "M13,3l-7,10h5.5l-1,8l7,-10h-5.5z")
     val Refresh = line("refresh", "M19.5,8.5a8,8 0,1 0,0.5 6", "M20,3.5v5h-5")

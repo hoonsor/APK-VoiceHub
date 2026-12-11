@@ -44,10 +44,7 @@ fun LogCard() {
     }
 
     Card {
-        Text(
-            "記錄排程、鬧鐘、服務啟停、語音播報與錯誤，出問題時匯出給 AI 排查。身分證、手機、Email、API key 會自動遮罩；只存在手機上，約 1 MB 後自動覆蓋舊的。",
-            color = C.text, style = MaterialTheme.typography.bodyMedium,
-        )
+        HelpText("記錄排程、鬧鐘、服務啟停、語音播報與錯誤，出問題時匯出給 AI 排查。身分證、手機、Email、API key 會自動遮罩；只存在手機上，約 1 MB 後自動覆蓋舊的。")
         Text(status, color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlineButton(if (busy) "整理中…" else "傳給 Claude", primary = true, enabled = !busy) {

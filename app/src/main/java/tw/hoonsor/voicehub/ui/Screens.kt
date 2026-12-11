@@ -114,9 +114,7 @@ fun CatalogScreen() {
         items(catalogs, key = { it.packageName }) { CatalogCard(it) }
         if (remotes.isEmpty()) {
             item {
-                Text(
-                    "目前還沒有其他 APP 開放 Hoonsor Agent API。鬧鐘、照片整理箱等 APP 補上 API 並用同一把簽章安裝後，重新掃描就會出現在這裡。",
-                    color = C.dim, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(4.dp),
+                Text("目前還沒有其他 APP 開放 Hoonsor Agent API。鬧鐘、照片整理箱等 APP 補上 API 並用同一把簽章安裝後，重新掃描就會出現在這裡。", color = C.dim, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(4.dp),
                 )
             }
         }
@@ -125,7 +123,8 @@ fun CatalogScreen() {
 
 @Composable
 private fun CatalogCard(c: AgentCatalog) {
-    var open by remember { mutableStateOf(!c.builtin) }
+    // 預設收合：APP 多時展開會很長（倬 2026-12-12）
+    var open by remember { mutableStateOf(false) }
     Card {
         Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -282,8 +281,9 @@ fun HealthScreen() {
         }
         HealthItem(
             "預設數位助理（長按電源鍵叫出）",
-            if (assistant) "已設定為預設數位助理" else "ColorOS：設定 › 應用程式 › 預設應用程式 › 數位助理應用程式 › 選「語音總控」。再到 設定 › 其他設定 › 電源鍵 › 長按電源鍵 › 選「語音助理」。",
+            if (assistant) "已設定為預設數位助理" else "還沒設定",
             assistant,
+            help = if (assistant) "" else "ColorOS：設定 › 應用程式 › 預設應用程式 › 數位助理應用程式 › 選「語音總控」。再到 設定 › 其他設定 › 電源鍵 › 長按電源鍵 › 選「語音助理」。",
         ) {
             OutlineButton("去設定", primary = !assistant) { openAssistantSettings(ctx) }
         }
@@ -327,8 +327,9 @@ fun HealthScreen() {
         val sharePending = remember(tick) { Graph.references.size }
         HealthItem(
             "分享給專案學習",
-            shareMsg.ifBlank { "在相簿、截圖或 YouTube 按分享 › 分享給專案學習，選海報、影片或遊戲美術。需要手機的 Tailscale 開著、A 電腦開機。" } + if (sharePending > 0) "\n待補送：$sharePending 筆" else "",
+            shareMsg.ifBlank { "需要手機的 Tailscale 開著、A 電腦開機" } + if (sharePending > 0) "\n待補送：$sharePending 筆" else "",
             if (sharePending > 0) false else null,
+            help = "在相簿、截圖或 YouTube 按分享 › 分享給專案學習，選海報、影片或遊戲美術。",
         ) {
             if (sharePending > 0) OutlineButton("立即補送", icon = Glyph.Refresh) {
                 scope.launch {
@@ -343,7 +344,7 @@ fun HealthScreen() {
                 scope.launch {
                     Graph.speaker.awaitReady()
                     ttsMsg = if (Graph.speaker.hasChinese()) {
-                        "中文語音可用" + (Graph.speaker.currentVoiceName()?.let { "；目前聲音：$it（在設定 › 朗讀聲音更換）" } ?: "")
+                        "中文語音可用" + (Graph.speaker.currentVoiceName()?.let { "；目前聲音：$it（在 設定 › 語音與朗讀 更換）" } ?: "")
                     } else {
                         "找不到中文語音（或尚未初始化，請再按一次）"
                     }
@@ -368,14 +369,17 @@ fun HealthScreen() {
         }
         HealthItem(
             "ColorOS 自啟動與關聯啟動",
-            "其他 APP 被呼叫時若沒有回應，請到 手機管家 › 權限隱私 › 自啟動管理，把語音總控與被控制的 APP 都打開「允許自啟動」與「允許關聯啟動」；電池也設為「不最佳化」。",
+            "其他 APP 被呼叫時沒有回應才需要調",
             null,
+            help = "請到 手機管家 › 權限隱私 › 自啟動管理，把語音總控與被控制的 APP 都打開「允許自啟動」與「允許關聯啟動」；電池也設為「不最佳化」。",
         ) {
             OutlineButton("應用程式資訊") {
                 ctx.startActivity(Intent(SysSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
-        SectionTitle("已連線的 APP（Agent API）")
+        val bad = remotes.count { it.error != null }
+        FoldSection("health", "remotes", "已連線的 APP（Agent API）", if (remotes.isEmpty()) "還沒有找到" else "${remotes.size} 個" + if (bad > 0) "，$bad 個連不上" else "，都正常", if (bad > 0) C.warn else C.muted) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (remotes.isEmpty()) {
             Text("還沒有找到其他實作 Agent API 的 APP。", color = C.dim, style = MaterialTheme.typography.bodyMedium)
         }
@@ -391,6 +395,8 @@ fun HealthScreen() {
             }
         }
         OutlineButton("重新掃描", icon = Glyph.Refresh) { scope.launch { Graph.registry.refresh() } }
+        }
+        }
     }
 }
 
@@ -406,7 +412,7 @@ private fun openAssistantSettings(ctx: Context) {
 }
 
 @Composable
-private fun HealthItem(title: String, desc: String, ok: Boolean?, actions: @Composable () -> Unit) {
+private fun HealthItem(title: String, desc: String, ok: Boolean?, help: String = "", actions: @Composable () -> Unit) {
     Card {
         Row(verticalAlignment = Alignment.CenterVertically) {
             StatusDot(ok)
@@ -415,12 +421,21 @@ private fun HealthItem(title: String, desc: String, ok: Boolean?, actions: @Comp
         }
         Spacer(Modifier.height(6.dp))
         Text(desc, color = C.muted, style = MaterialTheme.typography.bodyMedium)
+        if (help.isNotBlank()) HelpText(help, label = "怎麼設定")
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions() }
     }
 }
 
 // ===================== 設定 =====================
+
+private fun navLabel(mode: String): String = when (mode) {
+    "driving" -> "開車"
+    "walking" -> "走路"
+    "bicycling" -> "腳踏車"
+    "transit" -> "大眾運輸"
+    else -> "機車"
+}
 
 @Composable
 fun SettingsScreen() {
@@ -472,7 +487,17 @@ fun SettingsScreen() {
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pagePadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionTitle("主力 AI（理解指令）")
+        // 倬 2026-12-12：設定項目太多要拖很久，改成可折疊的目錄，一次只展開一塊
+        val host = { url: String -> runCatching { Uri.parse(url).host }.getOrNull().orEmpty().ifBlank { url } }
+        val saveRow: @Composable () -> Unit = {
+            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlineButton("儲存", icon = Glyph.Check, primary = true) { save() }
+                Spacer(Modifier.size(10.dp))
+                Text(saved, color = C.ok, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        SectionTitle("AI 與連線")
+        FoldSection("settings", "llm", "主力 AI（理解指令）", "$llmModel · " + if (hasLlm) "金鑰已設定" else "尚未設定金鑰", if (hasLlm) C.muted else C.warn) {
         Card {
             Field("API 網址（OpenAI 相容）", llmBase, { llmBase = it })
             PolicyNotice(llmBase)
@@ -490,9 +515,11 @@ fun SettingsScreen() {
                 if (hasLlm) OutlineButton("清除 key") { s.llmKey = null; hasLlm = false }
             }
             ResultText(llmMsg.first, llmMsg.second)
+            saveRow()
+        }
         }
 
-        SectionTitle("Groq（語音轉文字＋AI 備援）")
+        FoldSection("settings", "groq", "Groq（語音轉文字＋AI 備援）", (if (hasGroq) "金鑰已設定" else "尚未設定金鑰") + " · 備援" + if (fallback) "開" else "關", if (hasGroq) C.muted else C.warn) {
         Card {
             Field("API 網址", groqBase, { groqBase = it })
             PolicyNotice(groqBase)
@@ -515,16 +542,19 @@ fun SettingsScreen() {
                 if (hasGroq) OutlineButton("清除 key") { s.groqKey = null; hasGroq = false }
             }
             ResultText(groqMsg.first, groqMsg.second)
+            saveRow()
+        }
         }
 
-        SectionTitle("語音派工（利姆路 raphael-dispatch）")
+        FoldSection("settings", "dispatch", "語音派工（利姆路）", host(dispatchBase)) {
         Card {
             Field("派工網址（經 Tailscale，不需金鑰）", dispatchBase, { dispatchBase = it })
-            Spacer(Modifier.height(8.dp))
-            Text("說「派工…」「我有個點子…」「叫利姆路…」開頭，原話會直接送出，不經 AI 改寫。", color = C.muted, style = MaterialTheme.typography.bodyMedium)
+            HelpText("說「派工…」「我有個點子…」「叫利姆路…」開頭，原話會直接送出，不經 AI 改寫。", Modifier.padding(top = 6.dp))
+            saveRow()
+        }
         }
 
-        SectionTitle("分享給專案學習")
+        FoldSection("settings", "share", "分享給專案學習", "海報工坊、喜好收件匣的網址") {
         Card {
             var workshop by remember { mutableStateOf(s.workshopBaseUrl) }
             Field("海報工坊閘道網址（65 號，海報的圖片）", workshop, { workshop = it; s.workshopBaseUrl = it.ifBlank { Settings.DEFAULT_WORKSHOP_BASE } })
@@ -532,10 +562,12 @@ fun SettingsScreen() {
             var inbox by remember { mutableStateOf(s.inboxBaseUrl) }
             Field("喜好收件匣網址（101 號，影片、遊戲美術）", inbox, { inbox = it; s.inboxBaseUrl = it.ifBlank { Settings.DEFAULT_INBOX_BASE } })
             Spacer(Modifier.height(8.dp))
-            Text("經 Tailscale 直接傳到你的電腦，不經過語音總控的 AI。輸入後立刻生效。", color = C.muted, style = MaterialTheme.typography.bodyMedium)
+            HelpText("經 Tailscale 直接傳到你的電腦，不經過語音總控的 AI。輸入後立刻生效。")
+        }
         }
 
-        SectionTitle("語音")
+        SectionTitle("語音與叫出")
+        FoldSection("settings", "voice", "語音與朗讀", engine.label.substringBefore("（") + " · " + (if (tts) "唸出回覆" else "不唸") + " · 導航預設" + navLabel(s.navMode)) {
         Card {
             Text("語音辨識引擎", color = C.text, style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(8.dp))
@@ -547,7 +579,7 @@ fun SettingsScreen() {
             Spacer(Modifier.height(12.dp))
             VoicePicker(rate)
             Text("導航預設交通方式", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp))
-            Text("說「導航到…」沒講怎麼去時用這個；說「開車去」「走路去」會照你說的。選了立刻生效。", color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 8.dp))
+            HelpText("說「導航到…」沒講怎麼去時用這個；說「開車去」「走路去」會照你說的。選了立刻生效。", Modifier.padding(bottom = 4.dp))
             var nav by remember { mutableStateOf(s.navMode) }
             ChipRow(
                 listOf("motorcycle" to "機車", "driving" to "開車", "walking" to "走路", "bicycling" to "腳踏車", "transit" to "大眾運輸"),
@@ -556,43 +588,36 @@ fun SettingsScreen() {
             Spacer(Modifier.height(12.dp))
             var places by remember { mutableStateOf(s.places) }
             Field("常用地點（每行一個「名稱=地點」）", places, { places = it; s.places = it }, minLines = 2, placeholder = "家=住家附近好找的地標\n公司=公司地址")
-            Text("說「回家」「導航去公司」就會導航到這裡寫的地點。地點只存在手機上，AI 只會看到「家」「公司」這些名稱。輸入後立刻生效。", color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+            HelpText("說「回家」「導航去公司」就會導航到這裡寫的地點。地點只存在手機上，AI 只會看到「家」「公司」這些名稱。輸入後立刻生效。", Modifier.padding(top = 4.dp))
             Spacer(Modifier.height(8.dp))
             ToggleRow("連續對話", "回覆完自動再聽下一句（問句一定會再聽）", autoListen) { autoListen = it }
             ToggleRow("跳到其他 APP 後自動關閉", "例如開啟 LINE、導航後收起對話視窗", autoClose) { autoClose = it }
+            saveRow()
+        }
         }
 
-        SectionTitle("音量鍵叫出（藍牙耳機也可以）")
-        VolumeGestureCard()
+        FoldSection("settings", "volume", "音量鍵叫出（藍牙耳機也可以）", if (s.volumeGesture) "開啟 · " + VolumePattern.of(s.volumePattern).label else "關閉") { VolumeGestureCard() }
 
-        SectionTitle("音量鍵快捷動作")
-        VolumeBindingCard()
+        val bindings = tw.hoonsor.voicehub.voice.VolumeBindings.parse(s.volumeBindings).size
+        FoldSection("settings", "bindings", "音量鍵快捷動作", if (bindings > 0) "$bindings 組" else "還沒設定") { VolumeBindingCard() }
 
-        SectionTitle("指令模式（浮動小圓點）")
-        CommandModeCard()
+        FoldSection("settings", "command", "指令模式（浮動小圓點）", if (s.commandOn) "開啟" else "關閉") { CommandModeCard() }
 
-        SectionTitle("自訂語音指令")
-        CustomCommandCard()
+        val customs = tw.hoonsor.voicehub.command.CustomCommands.parse(s.customCommands).size
+        FoldSection("settings", "custom", "自訂語音指令", if (customs > 0) "$customs 句" else "還沒有") { CustomCommandCard() }
 
         if (tw.hoonsor.voicehub.wake.WakeFeature.available) {
-            SectionTitle("喚醒詞（LAB 試用）")
-            WakeWordCard()
+            FoldSection("settings", "wake", "喚醒詞（LAB 試用）", if (s.wakeEnabled) "開啟" + if (s.wakeChargingOnly) " · 只在充電時" else "" else "關閉") { WakeWordCard() }
         }
 
-        SectionTitle("每日行程提醒")
-        DailyBriefCard()
+        SectionTitle("每天與維護")
+        FoldSection("settings", "brief", "每日行程提醒", if (s.briefEnabled) "每天 %02d:%02d 唸".format(s.briefMinute / 60, s.briefMinute % 60) else "關閉") { DailyBriefCard() }
 
-        SectionTitle("自動備份")
-        AutoBackupCard()
+        val ctx = LocalContext.current
+        FoldSection("settings", "backup", "自動備份", if (tw.hoonsor.backup.AutoBackup.isEnabled(ctx)) "每天自動備份" else "關閉") { AutoBackupCard() }
 
-        SectionTitle("問題排查紀錄")
-        LogCard()
+        FoldSection("settings", "log", "問題排查紀錄", if (tw.hoonsor.log.HLog.isAutoUpload(ctx)) "自動傳給 Claude" else "手動匯出") { LogCard() }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlineButton("儲存", icon = Glyph.Check, primary = true) { save() }
-            Spacer(Modifier.size(10.dp))
-            Text(saved, color = C.ok, style = MaterialTheme.typography.labelLarge)
-        }
         Text(
             "API key 以 Android Keystore 加密存在手機上，不會進入系統備份。指令內容會送到上面設定的 AI 服務，請勿用語音處理公務或個資。",
             color = C.dim, style = MaterialTheme.typography.bodyMedium,
@@ -651,11 +676,8 @@ private fun VolumeGestureCard() {
             s.volumeSpeed = it
             VolumeGestureService.sync(ctx)
         }
-        Text("用藍牙耳機請選「慢」，並且每一下間隔約 1 秒、不要按太快：OPPO 會把耳機的音量變化延遲送到，按太快時中間幾下會被合併。", color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
-        Text(
-            "「加、減、加」最不容易誤觸，按完音量會自動調回原本的值。音量已經最大時按「加」不會有變化，請先調小一格再按；「連按 3 下」在平常快速調音量時也會觸發。手機側邊的音量鍵也有效；螢幕鎖定時照下面的設定。",
-            color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp),
-        )
+        HelpText("「加、減、加」最不容易誤觸，按完音量會自動調回原本的值。音量已經最大時按「加」不會有變化，請先調小一格再按；「連按 3 下」在平常快速調音量時也會觸發。手機側邊的音量鍵也有效；螢幕鎖定時照下面的設定。" +
+            "用藍牙耳機請選「慢」，並且每一下間隔約 1 秒、不要按太快：OPPO 會把耳機的音量變化延遲送到，按太快時中間幾下會被合併。", Modifier.padding(top = 4.dp), label = "按法與速度說明")
         LockLaunchRow()
         // 只開快捷動作、沒開叫出時也要看得到權限狀態與偵測紀錄
         if (on || remember(tick) { s.hasVolumeBindings }) {
@@ -712,7 +734,7 @@ private fun VolumeGestureCard() {
                     ctx.startActivity(Intent(SysSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
-            Text("開啟無障礙服務：設定 › 無障礙 › 已下載的應用程式（或「已安裝的服務」）› 語音總控音量鍵 › 開啟。開關是灰色的話，到 應用程式資訊 › 右上角 ⋮ › 允許受限制的設定，再回來開。只接收音量鍵，不讀取畫面內容。ColorOS 也建議在 手機管家 › 權限隱私 › 自啟動管理 允許語音總控自啟動。", color = C.dim, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            HelpText("開啟無障礙服務：設定 › 無障礙 › 已下載的應用程式（或「已安裝的服務」）› 語音總控音量鍵 › 開啟。開關是灰色的話，到 應用程式資訊 › 右上角 ⋮ › 允許受限制的設定，再回來開。只接收音量鍵，不讀取畫面內容。ColorOS 也建議在 手機管家 › 權限隱私 › 自啟動管理 允許語音總控自啟動。", label = "怎麼開無障礙服務", modifier = Modifier.padding(top = 8.dp))
 
             Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("偵測紀錄", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))

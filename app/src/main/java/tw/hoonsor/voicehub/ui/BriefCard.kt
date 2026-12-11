@@ -130,9 +130,7 @@ fun DailyBriefCard() {
                         "被關掉時排好的播報會跟著被清掉，要等你打開 APP 才會重排；打開時若今天的播報沒唸到，會發通知讓你按「現在唸」補唸。",
                     color = C.warn, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp),
                 )
-                Text(
-                    "要避免：按「APP 資訊」，在「耗電」或「電池」裡把語音總控設成允許背景執行、允許自動啟動（ColorOS 各版名稱不同）。",
-                    color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp),
+                HelpText("要避免：按「APP 資訊」，在「耗電」或「電池」裡把語音總控設成允許背景執行、允許自動啟動（ColorOS 各版名稱不同）。", Modifier.padding(top = 2.dp),
                 )
             }
         }
@@ -183,14 +181,10 @@ fun DailyBriefCard() {
                     if (want) { writeId = c.id; s.calWriteId = c.id }
                 }
             }
-            Text(
-                "說「行事曆新增明天下午兩點考績會」「把明天的考績會改到三點」「取消後天的朝會」，會先唸給你確認，說「確定」才寫入。句子在手機上解析，不送 AI。說「加到學校行事曆」可以指定行事曆。",
-                color = C.dim, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp),
+            HelpText("說「行事曆新增明天下午兩點考績會」「把明天的考績會改到三點」「取消後天的朝會」，會先唸給你確認，說「確定」才寫入。句子在手機上解析，不送 AI。說「加到學校行事曆」可以指定行事曆。", Modifier.padding(top = 4.dp),
             )
         }
-        Text(
-            "共享給這支手機上帳號的行事曆，要在 Google 日曆 APP › 設定 › 該行事曆 › 打開「同步」才讀得到。行程只在手機上整理，不會送給 AI。說「明天有什麼行程」「下週三有什麼活動」也可以隨時查。",
-            color = C.dim, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp),
+        HelpText("共享給這支手機上帳號的行事曆，要在 Google 日曆 APP › 設定 › 該行事曆 › 打開「同步」才讀得到。行程只在手機上整理，不會送給 AI。說「明天有什麼行程」「下週三有什麼活動」也可以隨時查。", Modifier.padding(top = 8.dp),
         )
     }
 }

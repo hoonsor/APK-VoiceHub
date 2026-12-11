@@ -79,9 +79,7 @@ fun CommandModeCard() {
         if (engine == CommandEngine.ONLINE_FIRST && !s.hasGroq) {
             Text("還沒設定 Groq key：會直接用離線辨識。", color = C.warn, style = MaterialTheme.typography.bodyMedium)
         }
-        Text(
-            "只有「先線上」轉出來的句子會再問 AI（例如「新增待辦明天買牛奶」）；只用離線時只認得固定句型：方格點擊、音量、手電筒、媒體播放、計時、開 APP（中文名稱）。說「嘿賈維斯」照樣叫出對話畫面；說「關閉指令模式」就關。",
-            color = C.dim, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp),
+        HelpText("只有「先線上」轉出來的句子會再問 AI（例如「新增待辦明天買牛奶」）；只用離線時只認得固定句型：方格點擊、音量、手電筒、媒體播放、計時、開 APP（中文名稱）。說「嘿賈維斯」照樣叫出對話畫面；說「關閉指令模式」就關。", Modifier.padding(top = 6.dp),
         )
         Spacer(Modifier.height(8.dp))
         if (!mic) Text("需要麥克風權限（開啟時會問）。", color = C.warn, style = MaterialTheme.typography.bodyMedium)

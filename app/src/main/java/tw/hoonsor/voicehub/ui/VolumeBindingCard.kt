@@ -73,14 +73,14 @@ fun VolumeBindingCard() {
 
     Card {
         Text(
-            "按某個音量鍵按法，直接執行語音總控或其他自建 APP 的動作，不叫出對話畫面。例如「加、加、減、減」開始或停止靈感筆記的快速訪談錄音。" +
-                "按完音量會調回原本的值；螢幕關著、鎖定中、聽音樂時都有效（鎖定時不受上面「螢幕鎖定時」的設定限制）。",
+            "按某個音量鍵按法，直接執行語音總控或其他自建 APP 的動作，不叫出對話畫面。例如「加、加、減、減」開始或停止靈感筆記的快速訪談錄音。",
             color = C.muted, style = MaterialTheme.typography.bodyMedium,
         )
-        Text(
-            "成功時不會出聲，由那個 APP 自己回饋（例如震動）；失敗時發一則通知寫出原因。標「要確認」的動作不能綁。" +
+        HelpText(
+            "按完音量會調回原本的值；螢幕關著、鎖定中、聽音樂時都有效（鎖定時不受「音量鍵叫出」裡「螢幕鎖定時」的設定限制）。" +
+                "成功時不會出聲，由那個 APP 自己回饋（例如震動）；失敗時發一則通知寫出原因。標「要確認」的動作不能綁。" +
                 "建議打開上面的無障礙服務：螢幕關著時要開畫面才不會被系統擋下。按的速度跟上面的設定一樣，4 下的按法時間自動放寬。",
-            color = C.dim, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp),
+            Modifier.padding(top = 4.dp),
         )
         if (list.any { it.enabled } && !VolumeAccessibilityService.isEnabledInSettings(ctx)) {
             Text("無障礙服務未開啟：螢幕關著時可能偵測不到，或開不了畫面（會改發通知讓你點）。", color = C.warn, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))

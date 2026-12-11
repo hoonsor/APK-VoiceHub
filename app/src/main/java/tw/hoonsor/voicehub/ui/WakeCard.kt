@@ -91,9 +91,7 @@ internal fun WakeWordCard() {
             s.wakeSensitivity = it
             apply()
         }
-        Text(
-            "常常叫不醒就調高，常常自己跳出來就調低。停在這一頁時下面會顯示麥克風音量，偵測紀錄也會多記「差一點」：差一點很多就調高靈敏度；音量常常偏小就離手機近一點。手機重新開機後，要打開語音總控一次才會開始聽。",
-            color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp),
+        HelpText("常常叫不醒就調高，常常自己跳出來就調低。停在這一頁時下面會顯示麥克風音量，偵測紀錄也會多記「差一點」：差一點很多就調高靈敏度；音量常常偏小就離手機近一點。手機重新開機後，要打開語音總控一次才會開始聽。", Modifier.padding(top = 6.dp),
         )
         LockLaunchRow()
         if (on) {

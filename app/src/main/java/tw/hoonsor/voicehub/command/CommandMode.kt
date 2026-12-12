@@ -84,14 +84,33 @@ object CommandMode {
  * 沒有任何畫面，做完立刻結束。
  */
 class CommandToggleActivity : Activity() {
+    /** 螢幕關著或鎖定時：先亮螢幕、蓋在鎖定畫面上，等畫面真的顯示（onResume）才啟動收音 */
+    private var waitResume = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         when {
             intent?.action == ACTION_OFF -> { CommandMode.stop(this); finish() }
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ->
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+            needsWake(this) -> {
+                // Android 14 起麥克風前台服務只能在 APP 顯示中啟動；螢幕關著時畫面不算顯示，會被系統擋下
+                setShowWhenLocked(true)
+                setTurnScreenOn(true)
+                waitResume = true
+                CommandMode.log("螢幕關著或鎖定中：先亮螢幕再開啟")
+            }
             else -> { CommandMode.startForeground(this); finish() }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!waitResume) return
+        waitResume = false
+        runCatching { CommandMode.startForeground(this) }
+            .onFailure { CommandMode.log("鎖定中開啟失敗：${it.javaClass.simpleName}") }
+        finish()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -105,6 +124,12 @@ class CommandToggleActivity : Activity() {
         const val ACTION_ON = "tw.hoonsor.voicehub.command.ON"
         const val ACTION_OFF = "tw.hoonsor.voicehub.command.OFF"
         private const val REQ_MIC = 31
+
+        fun needsWake(ctx: Context): Boolean {
+            val km = ctx.getSystemService(android.app.KeyguardManager::class.java)
+            val pm = ctx.getSystemService(android.os.PowerManager::class.java)
+            return km.isKeyguardLocked || !pm.isInteractive
+        }
     }
 }
 

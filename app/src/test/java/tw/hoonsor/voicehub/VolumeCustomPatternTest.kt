@@ -117,4 +117,12 @@ class VolumeCustomPatternTest {
         assertTrue(VolumePatterns.extendedBy("SEQ:+-+-", listOf("UP_DOWN_UP")).isEmpty())
         assertEquals(VolumePattern.UP_DOWN_UP.steps, VolumePatterns.stepsOf("UP_DOWN_UP"))
     }
+
+    @Test
+    fun commandModeActionsCanBeBound() {
+        // 倬 2026-12-12：音量鍵快捷動作要能綁「開啟指令模式」
+        val ex = tw.hoonsor.voicehub.voice.VolumeBindings.EXCLUDED_ACTIONS
+        listOf("command_mode_on", "command_mode_off", "command_mode_toggle").forEach { org.junit.Assert.assertFalse(it, it in ex) }
+        org.junit.Assert.assertTrue("assistant_listen" in ex)
+    }
 }

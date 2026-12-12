@@ -36,7 +36,6 @@ import tw.hoonsor.voicehub.agent.Risk
 import tw.hoonsor.voicehub.assistant.VolumeAccessibilityService
 import tw.hoonsor.voicehub.assistant.VolumeGestureService
 import tw.hoonsor.voicehub.assistant.VolumeShortcutRunner
-import tw.hoonsor.voicehub.command.CommandRules
 import tw.hoonsor.voicehub.ui.theme.C
 import tw.hoonsor.voicehub.voice.VolumeBinding
 import tw.hoonsor.voicehub.voice.VolumeBindings
@@ -265,6 +264,7 @@ private fun BindingEditor(
         }
         ActionPicker(
             picker, catalogs,
+            excluded = VolumeBindings.EXCLUDED_ACTIONS,
             destructiveNote = "這個動作要確認：音量鍵快捷動作沒辦法確認，不能綁。",
         )
 
@@ -272,7 +272,7 @@ private fun BindingEditor(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
             OutlineButton("存檔", icon = Glyph.Check, primary = true) {
                 VolumeBindings.conflict(pattern, assistantPattern, list, original?.id)?.let { picker.error = it; return@OutlineButton }
-                val choice = picker.build(catalogs, CommandRules.NOT_IN_COMMAND_MODE) ?: return@OutlineButton
+                val choice = picker.build(catalogs, VolumeBindings.EXCLUDED_ACTIONS) ?: return@OutlineButton
                 if (choice.risk == Risk.DESTRUCTIVE) {
                     picker.error = "「${choice.actionTitle}」要確認，不能綁在音量鍵"
                     return@OutlineButton

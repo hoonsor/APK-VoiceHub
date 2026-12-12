@@ -49,6 +49,13 @@ data class VolumeBinding(
 }
 
 object VolumeBindings {
+    /**
+     * 快捷動作不列出的動作：只擋「叫出語音總控」（那是「音量鍵叫出」的工作）。
+     * 指令模式的開／關／切換可以綁（倬 2026-12-12：螢幕關著時用音量鍵開指令模式），
+     * 之前沿用指令模式的排除清單把它們也藏起來了。
+     */
+    val EXCLUDED_ACTIONS = setOf("assistant_listen")
+
     /** 靈感筆記的快速訪談錄音：新增畫面找得到它就預設選它 */
     const val IDEANOTE_PKG = "tw.hoonsor.ideanote"
     const val IDEANOTE_QUICK = "interview_quick_toggle"

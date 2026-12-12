@@ -30,7 +30,8 @@
 ## 版本歷程
 | 版本 | 日期 | commit | 變更 | 為什麼 |
 |---|---|---|---|---|
-| v0.32.0 | 2026-12-12 | （本次） | 音量鍵自訂按法（F40）：VolumePatterns（按法代碼：內建名稱或 SEQ:+-+-，等於內建的存成內建名稱）；VolumeGestureDispatcher 改成共用一串按鍵、取最長的符合，短按法是長按法開頭時先等 settleFor＝每下間隔＋0.1 秒（快 1 秒、慢 2.6 秒），pendingDeadline／timeout 由 VolumeGestureCore 用 Handler 排程；重複檢查改比對步驟；快捷動作編輯畫面加「自訂…」（加、減、退一格、清除）與衝突／等待提示，叫出設定也提示 | 倬 2026-12-12：要自訂音量鍵按法綁任何動作，例如加減加減開指令模式；跟現有按法重疊時用「按完等 1 秒沒再按才執行」解決 |
+| v0.33.0 | 2026-12-12 | （本次） | 音量鍵快捷動作開放指令模式（F41）：VolumeBindingCard 原本沿用 CommandRules.NOT_IN_COMMAND_MODE 把 command_mode_on／off／toggle 藏起來，改用 VolumeBindings.EXCLUDED_ACTIONS（只擋 assistant_listen）；CommandToggleActivity 在鎖定或螢幕關著時 setShowWhenLocked＋setTurnScreenOn，等 onResume 才 startForeground | 倬 2026-12-12：語音總控沒有開指令模式的動作可綁，要螢幕關著用音量鍵開 |
+| v0.32.0 | 2026-12-12 | | 音量鍵自訂按法（F40）：VolumePatterns（按法代碼：內建名稱或 SEQ:+-+-，等於內建的存成內建名稱）；VolumeGestureDispatcher 改成共用一串按鍵、取最長的符合，短按法是長按法開頭時先等 settleFor＝每下間隔＋0.1 秒（快 1 秒、慢 2.6 秒），pendingDeadline／timeout 由 VolumeGestureCore 用 Handler 排程；重複檢查改比對步驟；快捷動作編輯畫面加「自訂…」（加、減、退一格、清除）與衝突／等待提示，叫出設定也提示 | 倬 2026-12-12：要自訂音量鍵按法綁任何動作，例如加減加減開指令模式；跟現有按法重疊時用「按完等 1 秒沒再按才執行」解決 |
 | v0.31.0 | 2026-12-12 | | APP 介面折疊（F39）：新增 ui/Fold.kt（FoldStore 存在 ui_fold 偏好、同一畫面一次只展開一塊；FoldSection 標題＋一行狀態摘要，展開後把標題捲回畫面；HelpText 長說明點了才展開）；設定分頁 13 塊全部折疊並分三組、儲存鈕移進各自區塊；健康檢查 HealthItem 加 help 參數、已連線 APP 清單折疊；按鈕分頁排版折疊；動作目錄 APP 卡預設收合；MANUAL 的「設定 › 語音」改成「設定 › 語音與朗讀」 | 倬 2026-12-12：設定與說明太多，要拖很久才到想改的項目 |
 | v0.30.0 | 2026-12-10 | | 音量鍵快捷動作（F38）：設定 › 音量鍵快捷動作，某個按法直接執行某個 APP 的 Agent 動作（不叫出對話畫面、不唸）；新按法「加、加、減、減」（UP2_DOWN2），4 下以上的整組時間依步數放寬（totalMs × 步數 ÷ 3）；VolumeGestureCore 改用 VolumeGestureDispatcher 同時跑「叫出語音總控」與每組快捷動作的偵測器，任一組成功就清空全部；快捷動作由 VolumeShortcutRunner 執行：NEEDS_UI 用 intentUri 經無障礙服務開畫面（開不了發可點的通知）、失敗與要確認的動作發通知、鎖定時照樣執行；設定存在 `volumeBindings`（跟設定一起備份），新增畫面找得到靈感筆記 `interview_quick_toggle` 就預設選它＋加加減減，不自動建立綁定；有開著的快捷動作時，就算沒開「叫出語音總控」也會待命（VolumeBindingsTest 14 項） | 倬：用音量鍵「加加減減」快速開始／停止靈感筆記的訪談錄音，螢幕關著、聽音樂時也要能用 |
 | v0.29.0 | 2026-12-09 | （本次） | 按鈕面板（F37）：拖下邊框加減列數（Zone.BOTTOM、mode 5，上緣固定，最多列數依螢幕高度）；拖曳移動視窗改由 PanelView.onInterceptTouchEvent 判斷（Zone.MOVE、mode 6），標題列任何位置含 ◀ ▶ ✕ 都能拖，點一下仍是按鈕；移除 DragListener；PanelLogic.dragStarts 統一各區的拖曳方向判斷；Host.layoutChanged 加 rows | 倬 2026-12-09：要下邊框調列數；縮到只剩 ◀ ▶ ✕ 時拖不動視窗 |
@@ -178,6 +179,7 @@
 87. [ ] 各處藍色「ⓘ 說明」點了才出現長說明、再點收回；在「主力 AI」改模型後按區塊裡的「儲存」，顯示「已儲存」，標題下的摘要也跟著變
 88. [ ] 設定 › 音量鍵快捷動作 › 新增 → 按法選「自訂…」→ 按「加」「減」「加」「減」→ 顯示「按法：加、減、加、減（4 下）」，下方提示「加、減、加」是它的開頭、會等 1 秒；動作選 語音總控 › 開啟指令模式 → 存檔
 89. [ ] 手機側鍵按「加、減、加、減」→ 開啟指令模式、不會先叫出對話畫面；只按「加、減、加」→ 約 1 秒後才叫出對話畫面；按「加、減、加、加」→ 兩個都不執行。螢幕關著時再按一次「加、減、加、減」，看指令模式能不能開（這項之前沒驗證過，開不了請回報畫面上看到什麼）
+90. [ ] 設定 › 音量鍵快捷動作 › 編輯「加、減、加、減」→ 哪個 APP 選「語音總控」→ 要做什麼 選「開啟指令模式」→ 存檔。關螢幕（有鎖定）後按「加、減、加、減」→ 螢幕亮起停在鎖定畫面、指令模式開始聽（通知列有指令模式通知）。按了完全沒反應：到 設定 › 音量鍵叫出 看偵測紀錄有沒有那幾下；沒有就是 ColorOS 在螢幕關著、沒播音樂時不把音量鍵交給 APP（模擬器就是這樣），請回報
 
 ## 已知問題
 - 模擬器（API 37）已驗證：對話畫面、測試台、app_list、alarm_set（交給倬的鬧鐘 APP 成功新增 00:00）、離線模式開 YouTube、查單與派工連不上分支。模擬器不在 Tailscale 內，派工成功分支未在裝置上驗證（電腦端 `/api/health` 正常）
@@ -198,6 +200,14 @@
 - [x] APP 內 Log 與匯出｜app/src/main/java/tw/hoonsor/log/｜所有自建 APP 都要 → 已回收為 android-logkit@1.0.0（2026-12-05）
 
 ## 交接紀錄
+
+### 2026-12-12／電腦 A（v0.33.0 音量鍵開指令模式）
+- 完成：快捷動作的動作清單開放 command_mode_on／off／toggle（VolumeBindings.EXCLUDED_ACTIONS 只擋 assistant_listen）；CommandToggleActivity 鎖定或螢幕關著時先亮螢幕、onResume 才啟動麥克風前台服務；測試 commandModeActionsCanBeBound
+- 決定＋原因：亮螢幕是必要的：Android 14 起麥克風前台服務只能在 APP 畫面顯示中啟動，螢幕關著時跳板畫面不算顯示；只蓋在鎖定畫面上、不要求解鎖；「叫出語音總控」仍不給綁（那是「音量鍵叫出」的工作）
+- 放棄：用 MediaSession＋VolumeProvider 在螢幕關著時攔音量鍵（會吃掉所有音量鍵、影響聽音樂，等實機確定 ColorOS 熄屏收不到再評估）
+- 驗證（VHTest）：動作清單出現開啟／關閉／切換指令模式；桌面按加減加減 → 2.6 秒後（另一組加減加減加讓它等待）指令模式開啟；按完立刻關螢幕 → 螢幕亮起、指令模式開啟；設 PIN 鎖定再測 → 鎖定畫面亮起、指令模式開啟；再關螢幕 8 秒仍在收音（VOICE_RECOGNITION、not silenced）。單元測試 542 項通過
+- 沒驗到：模擬器螢幕關著、沒播音樂時音量鍵完全不改音量也偵測不到（AOSP 熄屏時音量鍵只交給媒體工作階段）；實機 ColorOS 熄屏按音量鍵能不能偵測到，待驗 90
+- 環境注意：模擬器上正式版與 LAB 都有裝，LAB 的 APP 清單裡「系統（語音總控內建）」是正式版、「語音總控」才是 LAB 自己
 
 ### 2026-12-12／電腦 A（v0.32.0 音量鍵自訂按法）
 - 完成：voice/VolumeBindings.kt 新增 VolumePatterns，VolumeGestureDispatcher 重寫（共用按鍵串、最長符合、等待判定）；VolumeGestureCore 排程 settleTask、記錄「符合 X，等 N 秒看有沒有再按」；VolumeBindingCard 自訂按法編輯器與提示；叫出設定提示會延遲；新增 VolumeCustomPatternTest 9 項，舊測試改用 VolumeGestureDispatcher.of

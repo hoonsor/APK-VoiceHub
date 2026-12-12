@@ -110,6 +110,11 @@ class Settings(context: Context) {
         get() = p.getString("volumePattern", "UP_DOWN_UP") ?: "UP_DOWN_UP"
         set(v) = p.edit().putString("volumePattern", v).apply()
     /** VolumeSpeed 名稱：3 下要多快按完 */
+    /** 螢幕關掉後幾分鐘內音量鍵還能用（播無聲音訊，期間不深度休眠）：0＝關、-1＝一直；預設 10 分鐘 */
+    var volumeScreenOffMinutes: Int
+        get() = p.getInt("volumeScreenOffMinutes", 10)
+        set(v) = p.edit().putInt("volumeScreenOffMinutes", v).apply()
+
     var volumeSpeed: String
         get() = p.getString("volumeSpeed", "FAST") ?: "FAST"
         set(v) = p.edit().putString("volumeSpeed", v).apply()

@@ -27,6 +27,8 @@ class VolumeAccessibilityService : AccessibilityService() {
         instance = this
         Graph.settings.volumeA11yWasOn = true
         VolumeGestureService.log("無障礙服務已啟用")
+        // 指令模式開著：膠囊改用無障礙疊加層（蓋得住狀態列）
+        tw.hoonsor.voicehub.command.CommandService.instance?.rebuildIndicator()
         VolumeGestureService.sync(this) // 讓前台服務停止重複處理
     }
 
@@ -57,6 +59,8 @@ class VolumeAccessibilityService : AccessibilityService() {
         core = null
         instance = null
         super.onDestroy()
+        // 指令模式開著：無障礙疊加層的膠囊被系統拿掉了，改用上層視窗重建
+        tw.hoonsor.voicehub.command.CommandService.instance?.rebuildIndicator()
         VolumeGestureService.sync(this) // 前台服務接手
     }
 

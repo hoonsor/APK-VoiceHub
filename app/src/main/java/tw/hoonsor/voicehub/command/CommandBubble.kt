@@ -33,7 +33,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** 指令模式圓點的狀態。SUCCESS／FAILED／BLOCKED 是一次性閃爍，其餘是持續狀態。 */
-enum class BubbleState { LISTENING, HEARING, THINKING, SUCCESS, FAILED, BLOCKED, PAUSED }
+/** NOT_COMMAND：聽到的話不是指令（指令不存在），v0.34.0 新增 */
+enum class BubbleState { LISTENING, HEARING, THINKING, SUCCESS, NOT_COMMAND, FAILED, BLOCKED, PAUSED }
 
 /**
  * 指令模式的浮動小圓點（TYPE_APPLICATION_OVERLAY）。
@@ -42,7 +43,7 @@ enum class BubbleState { LISTENING, HEARING, THINKING, SUCCESS, FAILED, BLOCKED,
  * - 點一下展開小卡片顯示最後一句聽到的文字與結果，再點一下或 4 秒後收起。
  * - 所有方法都必須在主執行緒呼叫。
  */
-class CommandBubble(private val ctx: Context, private val onClose: () -> Unit) {
+class CommandBubble(private val ctx: Context, private val onClose: () -> Unit) : CommandIndicator {
 
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val prefs = ctx.getSharedPreferences("command_bubble", Context.MODE_PRIVATE)
@@ -85,7 +86,7 @@ class CommandBubble(private val ctx: Context, private val onClose: () -> Unit) {
 
     // ───────────────────────── 公開介面 ─────────────────────────
 
-    fun show() {
+    override fun show() {
         if (bubbleView != null) return
         val view = BubbleView(ctx)
         val (sw, sh) = screenSize()
@@ -104,7 +105,7 @@ class CommandBubble(private val ctx: Context, private val onClose: () -> Unit) {
         startTicker()
     }
 
-    fun hide() {
+    override fun hide() {
         ticker?.cancel(); ticker = null
         snapAnimator?.cancel(); snapAnimator = null
         handler.removeCallbacksAndMessages(null)
@@ -115,9 +116,9 @@ class CommandBubble(private val ctx: Context, private val onClose: () -> Unit) {
         bubbleLp = null
     }
 
-    fun setState(state: BubbleState) {
+    override fun setState(state: BubbleState) {
         when (state) {
-            BubbleState.SUCCESS, BubbleState.FAILED, BubbleState.BLOCKED -> {
+            BubbleState.SUCCESS, BubbleState.NOT_COMMAND, BubbleState.FAILED, BubbleState.BLOCKED -> {
                 flashState = state
                 flashStartMs = SystemClock.uptimeMillis()
             }
@@ -127,17 +128,17 @@ class CommandBubble(private val ctx: Context, private val onClose: () -> Unit) {
         bubbleView?.invalidate()
     }
 
-    fun setLevel(level: Float) {
+    override fun setLevel(level: Float) {
         this.level = level.coerceIn(0f, 1f)
     }
 
-    fun setLast(heard: String, result: String) {
+    override fun setLast(heard: String, result: String) {
         lastHeard = heard
         lastResult = result
         if (cardView != null) updateCardText()
     }
 
-    fun setPausedReason(reason: String?) {
+    override fun setPausedReason(reason: String?) {
         pausedReason = reason
         if (cardView != null) updateCardText()
     }
@@ -390,6 +391,7 @@ class CommandBubble(private val ctx: Context, private val onClose: () -> Unit) {
                 BubbleState.HEARING -> color = hsl(195f, 0.70f, 0.62f)
                 BubbleState.THINKING -> color = hsl(270f, 0.60f, 0.62f)
                 BubbleState.SUCCESS -> color = hsl(150f, 0.50f, 0.50f)
+                BubbleState.NOT_COMMAND -> color = hsl(36f, 0.75f, 0.45f)
                 BubbleState.FAILED -> color = hsl(0f, 0.80f, 0.55f)
                 BubbleState.BLOCKED -> color = hsl(40f, 0.95f, 0.55f)
                 BubbleState.PAUSED -> { color = hsl(220f, 0.08f, 0.50f); dotAlpha = 0.80f }
@@ -431,7 +433,7 @@ class CommandBubble(private val ctx: Context, private val onClose: () -> Unit) {
                     canvas.drawArc(rect, start + 180f, 60f, false, ring)
                     ring.strokeCap = Paint.Cap.BUTT
                 }
-                BubbleState.SUCCESS, BubbleState.FAILED, BubbleState.BLOCKED -> {
+                BubbleState.SUCCESS, BubbleState.NOT_COMMAND, BubbleState.FAILED, BubbleState.BLOCKED -> {
                     ring.strokeWidth = dp(2f).toFloat()
                     ring.alpha = (dotAlpha * 0.6f * 255).toInt()
                     canvas.drawCircle(cx, cy, r + dp(4f), ring)

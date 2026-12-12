@@ -99,6 +99,10 @@ class CommandToggleActivity : Activity() {
                 setTurnScreenOn(true)
                 waitResume = true
                 CommandMode.log("螢幕關著或鎖定中：先亮螢幕再開啟")
+                // 診斷：畫面一直沒顯示（被系統擋下）時留紀錄，不然看起來像沒反應
+                android.os.Handler(mainLooper).postDelayed({
+                    if (waitResume) CommandMode.log("等了 3 秒畫面還沒顯示（系統沒讓它亮螢幕），沒有開啟")
+                }, 3_000)
             }
             else -> { CommandMode.startForeground(this); finish() }
         }
@@ -108,6 +112,7 @@ class CommandToggleActivity : Activity() {
         super.onResume()
         if (!waitResume) return
         waitResume = false
+        CommandMode.log("畫面已顯示，開始收音")
         runCatching { CommandMode.startForeground(this) }
             .onFailure { CommandMode.log("鎖定中開啟失敗：${it.javaClass.simpleName}") }
         finish()

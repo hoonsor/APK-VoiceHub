@@ -703,15 +703,15 @@ private fun VolumeGestureCard() {
         HelpText("「加、減、加」最不容易誤觸，按完音量會自動調回原本的值。音量已經最大時按「加」不會有變化，請先調小一格再按；「連按 3 下」在平常快速調音量時也會觸發。手機側邊的音量鍵也有效；螢幕鎖定時照下面的設定。" +
             "用藍牙耳機請選「慢」，並且每一下間隔約 1 秒、不要按太快：OPPO 會把耳機的音量變化延遲送到，按太快時中間幾下會被合併。", Modifier.padding(top = 4.dp), label = "按法與速度說明")
         LockLaunchRow()
-        // 螢幕關著時系統會丟掉音量鍵：播無聲音訊讓它變成調音量（倬 2026-12-12：熄屏用音量鍵開指令模式）
+        // 備案：關螢幕後播無聲音訊讓音量鍵一定被收到（v0.35.1 起預設關閉，等診斷證實需要再開）
         Text("螢幕關掉後", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
         var offMin by remember { mutableStateOf(s.volumeScreenOffMinutes) }
-        ChipRow(listOf("0" to "不能按", "5" to "5 分鐘內", "10" to "10 分鐘內", "30" to "30 分鐘內", "-1" to "一直能按"), offMin.toString()) {
+        ChipRow(listOf("0" to "不另外處理", "5" to "5 分鐘內", "10" to "10 分鐘內", "30" to "30 分鐘內", "-1" to "一直能按"), offMin.toString()) {
             offMin = it.toInt()
             s.volumeScreenOffMinutes = offMin
         }
-        HelpText("螢幕關著、沒在播聲音時，手機會直接忽略音量鍵。語音總控在螢幕關掉後播一段聽不到的無聲音訊，音量鍵才會被收到。" +
-            "播放期間手機不會進入深度休眠，比較耗電，所以預設只在關螢幕後 10 分鐘內有效；選「一直能按」整晚都會比較耗電。下次關螢幕起生效。", Modifier.padding(top = 4.dp), label = "為什麼要設時間")
+        HelpText("一般不用開：多數情況螢幕關著時音量鍵照樣收得到。只有偵測紀錄裡關螢幕按卻完全沒有「按鍵」紀錄時才試著開：語音總控會在螢幕關掉後播一段聽不到的無聲音訊，讓音量鍵被收到。" +
+            "播放期間手機不會進入深度休眠，比較耗電；選「一直能按」整晚都會比較耗電。下次關螢幕起生效。", Modifier.padding(top = 4.dp), label = "為什麼要設時間")
         // 只開快捷動作、沒開叫出時也要看得到權限狀態與偵測紀錄
         if (on || remember(tick) { s.hasVolumeBindings }) {
             Spacer(Modifier.height(10.dp))

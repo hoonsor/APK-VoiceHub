@@ -112,7 +112,7 @@ class Settings(context: Context) {
     /** VolumeSpeed 名稱：3 下要多快按完 */
     /** 螢幕關掉後幾分鐘內音量鍵還能用（播無聲音訊，期間不深度休眠）：0＝關、-1＝一直；預設 10 分鐘 */
     var volumeScreenOffMinutes: Int
-        get() = p.getInt("volumeScreenOffMinutes", 10)
+        get() = p.getInt("volumeScreenOffMinutes", 0)
         set(v) = p.edit().putInt("volumeScreenOffMinutes", v).apply()
 
     var volumeSpeed: String

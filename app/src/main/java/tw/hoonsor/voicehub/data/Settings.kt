@@ -111,6 +111,11 @@ class Settings(context: Context) {
         set(v) = p.edit().putString("volumePattern", v).apply()
     /** VolumeSpeed 名稱：3 下要多快按完 */
     /** 螢幕關掉後幾分鐘內音量鍵還能用（播無聲音訊，期間不深度休眠）：0＝關、-1＝一直；預設 10 分鐘 */
+    /** 指令模式：查詢型指令（查行程等）的結果唸出來（倬 2026-12-12） */
+    var commandSpeak: Boolean
+        get() = p.getBoolean("commandSpeak", true)
+        set(v) = p.edit().putBoolean("commandSpeak", v).apply()
+
     var volumeScreenOffMinutes: Int
         get() = p.getInt("volumeScreenOffMinutes", 0)
         set(v) = p.edit().putInt("volumeScreenOffMinutes", v).apply()

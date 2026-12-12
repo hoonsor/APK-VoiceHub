@@ -18,6 +18,7 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.service.quicksettings.TileService
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
@@ -194,6 +195,12 @@ class CommandService : Service() {
             while (running) {
                 val n = rec.read(buf, 0, frame)
                 if (n <= 0) continue
+                // 自己在唸結果：這段聲音不聽，免得把自己的話當成指令
+                if (SystemClock.elapsedRealtime() < muteUntil) {
+                    if (speech.size > 0 || vad.state == Vad.State.SPEAKING || vad.isDone) { speech.clear(); preRoll.clear(); vad = newVad() }
+                    if (hearing) { hearing = false; main.post { bubble?.setState(BubbleState.LISTENING) } }
+                    continue
+                }
                 val chunk = buf.copyOf(n)
                 val rms = Vad.rms(chunk, n)
                 val before = vad.state
@@ -290,6 +297,23 @@ class CommandService : Service() {
         state?.let { bubble?.setState(it) }
         // 「不是指令」不寫紀錄（旁人講話也會被聽到，不留內容）
         if (outcome !is CommandOutcome.Ignored || tw.hoonsor.voicehub.BuildConfig.DEBUG) CommandMode.log("「$heard」→ $result")
+        if (outcome is CommandOutcome.Done && outcome.speak && Graph.settings.commandSpeak) speakResult(result)
+    }
+
+    /** 唸查詢結果；唸的時候麥克風收到的聲音全部丟掉，唸完再多等 0.5 秒（回音） */
+    @Volatile private var muteUntil = 0L
+
+    private suspend fun speakResult(text: String) {
+        muteUntil = Long.MAX_VALUE
+        try {
+            // 只用手機內建語音：行程可能有學校的事，不送雲端語音
+            Graph.speaker.speak(text, Graph.settings.speechRate, allowCloud = false)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            CommandMode.log("唸不出來：${e.javaClass.simpleName}")
+        } finally {
+            muteUntil = SystemClock.elapsedRealtime() + 500
+        }
     }
 
     /**

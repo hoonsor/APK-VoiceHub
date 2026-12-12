@@ -93,4 +93,36 @@ class CommandCapsuleGeometryTest {
         assertEquals("開手電筒", CapsuleGeometry.successText("開手電筒", "完成"))
         assertEquals("開手電筒", CapsuleGeometry.successText("開手電筒", ""))
     }
+
+    @Test fun sidesHugEachSideSeparately() {
+        // 左「? 不是指令」70、右「十五。」40：兩側各自貼合，不再用較寬那側撐兩邊
+        val (l, r) = CapsuleGeometry.sides(gap = 30, leftContent = 70f, rightContent = 40f, padOuter = 8f, padInner = 4f, minW = 0f, maxW = 1000f)
+        assertEquals(82f, l, 0.01f)
+        assertEquals(52f, r, 0.01f)
+    }
+
+    @Test fun sidesShrinkWiderSideFirstWhenTooWide() {
+        val (l, r) = CapsuleGeometry.sides(gap = 20, leftContent = 40f, rightContent = 400f, padOuter = 8f, padInner = 4f, minW = 0f, maxW = 300f)
+        assertEquals(300f, 20 + l + r, 0.01f)
+        assertEquals(52f, l, 0.01f)  // 左邊不動
+    }
+
+    @Test fun sidesPadEvenlyToMinWidth() {
+        val (l, r) = CapsuleGeometry.sides(gap = 0, leftContent = 10f, rightContent = 10f, padOuter = 5f, padInner = 5f, minW = 100f, maxW = 300f)
+        assertEquals(50f, l, 0.01f); assertEquals(50f, r, 0.01f)
+    }
+
+    @Test fun tallHoleRectBecomesCircleAtBottom() {
+        // 從頂端 0 算到 120 的矩形、寬 40：當成底部直徑 40 的圓
+        val b = CapsuleGeometry.normalizeHole(CapsuleGeometry.Box(520, 0, 560, 120))
+        assertEquals(80, b.top); assertEquals(120, b.bottom)
+        // 本來就接近圓的不動
+        val c = CapsuleGeometry.Box(520, 30, 560, 72)
+        assertEquals(c, CapsuleGeometry.normalizeHole(c))
+    }
+
+    @Test fun sidesStayOnScreen() {
+        val (l, r) = CapsuleGeometry.sides(gap = 20, leftContent = 40f, rightContent = 400f, padOuter = 8f, padInner = 4f, minW = 0f, maxW = 1000f, maxLeft = 500f, maxRight = 200f)
+        assertEquals(52f, l, 0.01f); assertEquals(200f, r, 0.01f)
+    }
 }

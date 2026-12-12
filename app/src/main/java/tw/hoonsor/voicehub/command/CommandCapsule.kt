@@ -9,6 +9,9 @@ import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.Matrix
+import android.graphics.LinearGradient
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
@@ -115,6 +118,39 @@ internal object CapsuleGeometry {
         return max(minW, gap + 2 * side).coerceAtMost(maxW)
     }
 
+    /**
+     * v0.35.2：兩側各自貼合內容（倬 2026-12-12：膠囊太寬）。回傳（左側寬, 右側寬），不含中間鏡頭孔的 [gap]。
+     * 總寬不到 [minW] 時兩側平均補；超過 [maxW] 時先縮較寬的一側。
+     */
+    fun sides(
+        gap: Int, leftContent: Float, rightContent: Float, padOuter: Float, padInner: Float, minW: Float, maxW: Float,
+        maxLeft: Float = Float.MAX_VALUE, maxRight: Float = Float.MAX_VALUE,
+    ): Pair<Float, Float> {
+        var l = leftContent + padOuter + padInner
+        var r = rightContent + padOuter + padInner
+        val total = gap + l + r
+        if (total < minW) { val add = (minW - total) / 2f; l += add; r += add }
+        var over = gap + l + r - maxW
+        if (over > 0f) {
+            val big = if (l >= r) 0 else 1
+            val bigW = if (big == 0) l else r
+            val smallW = if (big == 0) r else l
+            val cut = min(over, bigW - smallW)
+            if (big == 0) l -= cut else r -= cut
+            over -= cut
+            if (over > 0f) { l -= over / 2f; r -= over / 2f }
+        }
+        // 不能超出螢幕：一側太長就截在螢幕邊（文字會變成「…」）
+        return min(l, maxLeft) to min(r, maxRight)
+    }
+
+    /**
+     * 有些手機回報的鏡頭孔矩形從螢幕最上緣開始、比真正的孔高很多（打孔是圓的）。
+     * 矩形明顯比寬還高（超過 1.3 倍）時，當成貼在矩形底部、直徑＝寬度的圓。
+     */
+    fun normalizeHole(b: Box): Box =
+        if (b.width > 0 && b.height > b.width * 1.3f) Box(b.left, b.bottom - b.width, b.right, b.bottom) else b
+
     /** 視窗左上角 x：讓膠囊中心落在 centerX；夾在螢幕內（微調過頭時寧可偏一點也不要出界）。 */
     fun windowX(centerX: Float, winW: Int, screenW: Int): Int =
         (centerX - winW / 2f).roundToInt().coerceIn(0, max(0, screenW - winW))
@@ -180,6 +216,9 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
     // 寬度與底色動畫
     private var curW = 0f
     private var targetW = 0f
+    /** 膠囊中心相對鏡頭孔中心往右偏多少（兩側內容不一樣寬時，膠囊不再左右對稱） */
+    private var curShift = 0f
+    private var targetShift = 0f
     private var curBg = Color.BLACK
     private var curBorder = BORDER_DARK
     private var widthAnim: ValueAnimator? = null
@@ -248,9 +287,9 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
         lp.height = f.height
         lp.y = f.top
         widthAnim?.removeAllListeners(); widthAnim?.cancel(); widthAnim = null
-        targetW = measureTargetWidth()
-        curW = targetW
-        applyWindowWidth(curW)
+        measureTarget().let { (w, sh) -> targetW = w; targetShift = sh }
+        curW = targetW; curShift = targetShift
+        applyWindowWidth(curW, curShift)
         v.invalidate()
     }
 
@@ -262,8 +301,8 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
         val f = computeFrame(w)
         frame = f
         val view = CapsuleView(c)
-        targetW = measureTargetWidth()
-        curW = targetW
+        measureTarget().let { (w, sh) -> targetW = w; targetShift = sh }
+        curW = targetW; curShift = targetShift
         curBg = bgColor(displayState)
         curBorder = borderColor(displayState)
         val winW = windowWidthFor(curW)
@@ -276,7 +315,7 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = CapsuleGeometry.windowX(f.centerX, winW, screenW)
+            x = CapsuleGeometry.windowX(f.centerX + curShift, winW, screenW)
             y = f.top
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             title = "VoiceHubCommandCapsule"
@@ -297,7 +336,18 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
         val insets = metrics.windowInsets
         screenW = metrics.bounds.width()
         val statusH = insets.getInsets(WindowInsets.Type.statusBars()).top.takeIf { it > 0 } ?: dp(24f).roundToInt()
-        val rects = insets.displayCutout?.boundingRects.orEmpty().map { CapsuleGeometry.Box(it.left, it.top, it.right, it.bottom) }
+        val cut = insets.displayCutout
+        // Android 12 起有鏡頭孔的實際形狀，比 boundingRects（常從螢幕頂端算起）準
+        val pathBox = if (android.os.Build.VERSION.SDK_INT >= 31) cut?.cutoutPath?.let { path ->
+            val r = android.graphics.RectF(); path.computeBounds(r, true)
+            CapsuleGeometry.Box(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt()).takeIf { it.width > 0 && it.height > 0 }
+        } else null
+        val raw = cut?.boundingRects.orEmpty().map { CapsuleGeometry.Box(it.left, it.top, it.right, it.bottom) }
+        val rects = if (pathBox != null && raw.size <= 1) listOf(pathBox) else raw.map { CapsuleGeometry.normalizeHole(it) }
+        if (!holeLogged) {
+            holeLogged = true
+            tw.hoonsor.log.HLog.i("指令膠囊", "螢幕寬 $screenW、狀態列 $statusH、密度 $density；鏡頭孔 rects=$raw、形狀=$pathBox → 採用 $rects")
+        }
         // 只把「靠近水平中央的小孔」當鏡頭孔（Reno 14F 是正中間的打孔）；角落或很大的瀏海（模擬器的 hole 模擬是左上角 136px）
         // 照著包會跑出螢幕或變很高，這時改用「螢幕中央、狀態列中線」
         val small = dp(60f)
@@ -312,13 +362,15 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
             dx = dp(prefFloat("dx")).roundToInt(),
             dy = dp(prefFloat("dy")).roundToInt(),
             minH = dp(MIN_H_DP).roundToInt(),
-            holePadV = dp(8f).roundToInt(),
-            holeGapPad = dp(5f).roundToInt(),
+            holePadV = dp(6f).roundToInt(),
+            holeGapPad = dp(4f).roundToInt(),
             belowStatusBar = winType != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         )
     }
 
     /** dx／dy 由設定畫面寫入，型別可能是 Int 或 Float，兩種都收。 */
+    private var holeLogged = false
+
     private fun prefFloat(key: String): Float = (prefs.all[key] as? Number)?.toFloat() ?: 0f
 
     private fun windowWidthFor(w: Float): Int = (ceil(w).toInt() + 2).coerceAtMost(max(1, screenW))
@@ -329,13 +381,13 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
      * （觸控是以視窗為單位分派的），只有落在視窗外的觸控才會因 FLAG_NOT_TOUCH_MODAL 傳給後面。
      * 所以寬度動畫開始時把視窗設成 max(目前寬, 目標寬)，結束時再縮成目標寬；一次轉換只更新兩次視窗，不是每幀更新。
      */
-    private fun applyWindowWidth(w: Float) {
+    private fun applyWindowWidth(w: Float, shift: Float) {
         val v = capsuleView ?: return
         val lp = capsuleLp ?: return
         val f = frame ?: return
         val winW = windowWidthFor(w)
         lp.width = winW
-        lp.x = CapsuleGeometry.windowX(f.centerX, winW, screenW)
+        lp.x = CapsuleGeometry.windowX(f.centerX + shift, winW, screenW)
         runCatching { wm?.updateViewLayout(v, lp) }
         v.invalidate()
     }
@@ -345,33 +397,39 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
     private fun onDisplayChanged() {
         if (cardView != null) updateCardText()
         val v = capsuleView ?: return
-        val newW = measureTargetWidth()
+        val (newW, newShift) = measureTarget()
         val newBg = bgColor(displayState)
         val newBorder = borderColor(displayState)
-        if (abs(newW - targetW) < 0.5f && abs(newW - curW) < 0.5f && newBg == curBg && newBorder == curBorder) {
+        if (abs(newW - targetW) < 0.5f && abs(newW - curW) < 0.5f && abs(newShift - curShift) < 0.5f && newBg == curBg && newBorder == curBorder) {
             v.invalidate()
             return
         }
         widthAnim?.removeAllListeners(); widthAnim?.cancel()
         val fromW = curW
+        val fromShift = curShift
         val fromBg = curBg
         val fromBorder = curBorder
         targetW = newW
-        applyWindowWidth(max(fromW, newW))
+        targetShift = newShift
+        // 動畫期間視窗要蓋住前後兩個膠囊的範圍
+        val lo = min(fromShift - fromW / 2f, newShift - newW / 2f)
+        val hi = max(fromShift + fromW / 2f, newShift + newW / 2f)
+        applyWindowWidth(hi - lo, (lo + hi) / 2f)
         widthAnim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = WIDTH_ANIM_MS
             interpolator = DecelerateInterpolator()
             addUpdateListener {
                 val k = it.animatedValue as Float
                 curW = fromW + (newW - fromW) * k
+                curShift = fromShift + (newShift - fromShift) * k
                 curBg = blend(fromBg, newBg, k)
                 curBorder = blend(fromBorder, newBorder, k)
                 capsuleView?.invalidate()
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
-                    curW = newW; curBg = newBg; curBorder = newBorder
-                    applyWindowWidth(newW)
+                    curW = newW; curShift = newShift; curBg = newBg; curBorder = newBorder
+                    applyWindowWidth(newW, newShift)
                 }
             })
             start()
@@ -379,7 +437,9 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
     }
 
     private fun bgColor(s: BubbleState): Int = when (s) {
-        BubbleState.LISTENING, BubbleState.HEARING, BubbleState.PAUSED -> Color.BLACK
+        // 在聽：底色透明，露出底下的極光（倬 2026-12-12：跟對話畫面一樣）；結果色是不透明的，會蓋住極光
+        BubbleState.LISTENING, BubbleState.HEARING -> Color.TRANSPARENT
+        BubbleState.PAUSED -> Color.BLACK
         BubbleState.THINKING -> hsl(258f, 0.40f, 0.30f)
         BubbleState.SUCCESS -> hsl(150f, 0.59f, 0.30f)
         BubbleState.NOT_COMMAND -> hsl(36f, 0.77f, 0.30f)
@@ -388,7 +448,8 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
     }
 
     private fun borderColor(s: BubbleState): Int = when (s) {
-        BubbleState.LISTENING, BubbleState.HEARING, BubbleState.PAUSED -> BORDER_DARK
+        BubbleState.LISTENING, BubbleState.HEARING -> Color.argb(56, 255, 255, 255)
+        BubbleState.PAUSED -> BORDER_DARK
         BubbleState.THINKING -> hsl(258f, 0.40f, 0.40f)
         BubbleState.SUCCESS -> hsl(150f, 0.50f, 0.40f)
         BubbleState.NOT_COMMAND -> hsl(36f, 0.65f, 0.42f)
@@ -420,30 +481,37 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
     // 尺寸（跟高度連動）
     private val capH: Float get() = (frame?.height ?: dp(MIN_H_DP).roundToInt()).toFloat()
     private val iconSize: Float get() = (capH * 0.46f).coerceIn(dp(10f), dp(16f))
-    private val padOuter: Float get() = max(dp(9f), capH * 0.32f)
+    private val padOuter: Float get() = max(dp(8f), capH * 0.30f)
     private val padInner: Float get() = dp(5f)
     private val labelGap: Float get() = dp(4f)
     private val barsWidth: Float get() = 4 * dp(2.5f) + 3 * dp(2.5f)
 
     private val measurePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
 
-    private fun measureTargetWidth(): Float {
+    /** （總寬, 中心偏移） */
+    private fun measureTarget(): Pair<Float, Float> {
         val s = displayState
         measurePaint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TEXT_SP, winCtx.resources.displayMetrics)
         val leftIcon = if (s == BubbleState.LISTENING) dp(7f) else iconSize
-        val left = leftIcon + (leftLabel(s)?.let { labelGap + measurePaint.measureText(it) } ?: 0f)
+        // 文字多留 2dp：剛好等寬時 TextUtils.ellipsize 會因小數誤差把字截成「完…」（v0.35.2 模擬器實測）
+        val slack = dp(2f)
+        val left = leftIcon + (leftLabel(s)?.let { labelGap + measurePaint.measureText(it) + slack } ?: 0f)
         val right = when (s) {
             BubbleState.LISTENING -> iconSize
             BubbleState.HEARING -> barsWidth
-            else -> rightText(s).orEmpty().let { if (it.isEmpty()) 0f else measurePaint.measureText(it) }
+            else -> rightText(s).orEmpty().let { if (it.isEmpty()) 0f else measurePaint.measureText(it) + slack }
         }
-        val minW = when (s) {
-            BubbleState.LISTENING -> dp(78f)
-            BubbleState.HEARING -> dp(110f)
-            else -> 0f
-        }
+        val minW = 0f
         val maxW = max(minW, (if (screenW > 0) screenW else winCtx.resources.displayMetrics.widthPixels) * MAX_WIDTH_RATIO)
-        return CapsuleGeometry.capsuleWidth(frame?.gap ?: 0, left, right, padOuter, padInner, minW, maxW)
+        val gap = frame?.gap ?: 0
+        val cx = frame?.centerX ?: (screenW / 2f)
+        val margin = dp(6f)
+        val (l, r) = CapsuleGeometry.sides(
+            gap, left, right, padOuter, padInner, minW, maxW,
+            maxLeft = (cx - gap / 2f - margin).coerceAtLeast(0f),
+            maxRight = (screenW - cx - gap / 2f - margin).coerceAtLeast(0f),
+        )
+        return (gap + l + r) to (r - l) / 2f
     }
 
     // ───────────────────────── 卡片 ─────────────────────────
@@ -591,6 +659,10 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
             typeface = Typeface.DEFAULT_BOLD
             textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TEXT_SP, context.resources.displayMetrics)
         }
+        private val aurora = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val auroraMatrix = Matrix()
+        private var auroraShader: LinearGradient? = null
+        private var auroraSpan = 0f
         private val pill = RectF()
         private val tmp = RectF()
         private val clip = Path()
@@ -609,8 +681,21 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
             val cx = if (lp != null) f.centerX - lp.x else width / 2f
             val cy = h / 2f
             val r = h / 2f
-            pill.set(cx - curW / 2f, 0f, cx + curW / 2f, h)
+            pill.set(cx + curShift - curW / 2f, 0f, cx + curShift + curW / 2f, h)
 
+            // 極光底（對話畫面的四色，調暗讓白字看得清楚），緩慢往右流動；結果色不透明時會被蓋掉
+            if (s == BubbleState.LISTENING || s == BubbleState.HEARING || Color.alpha(curBg) < 255) {
+                val span = max(pill.width(), dp(120f)) * 2f
+                val phase = (now % AURORA_MS).toFloat() / AURORA_MS
+                auroraMatrix.setTranslate(pill.left - span * phase, 0f)
+                if (auroraShader == null || auroraSpan != span) {
+                    auroraSpan = span
+                    auroraShader = LinearGradient(0f, 0f, span, 0f, AURORA, null, Shader.TileMode.MIRROR)
+                }
+                auroraShader!!.setLocalMatrix(auroraMatrix)
+                aurora.shader = auroraShader
+                canvas.drawRoundRect(pill, r, r, aurora)
+            }
             // 底與邊框
             fill.color = curBg
             canvas.drawRoundRect(pill, r, r, fill)
@@ -649,7 +734,7 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
                 BubbleState.LISTENING -> {
                     val phase = (now % BREATH_MS).toFloat() / BREATH_MS
                     val a = 0.35f + 0.65f * (0.5f + 0.5f * sin((phase * 2 * PI).toFloat()))
-                    iconFill.color = hsl(210f, 0.35f, 0.60f, a)
+                    iconFill.color = Color.argb((255 * a).roundToInt(), 235, 240, 250)
                     val rr = dp(3.5f)
                     canvas.drawCircle(x + rr, cy, rr, iconFill)
                     x += rr * 2
@@ -821,7 +906,7 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
 
     companion object {
         private const val TEXT_SP = 12f
-        private const val MIN_H_DP = 26f
+        private const val MIN_H_DP = 22f
         private const val MAX_WIDTH_RATIO = 0.75f
         private const val WIDTH_ANIM_MS = 220L
         /** 結果（成功、不是指令、失敗、沒執行）顯示多久再回到持續狀態 */
@@ -829,6 +914,12 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
         private const val SUCCESS_FLASH_MS = 260L
         private const val CARD_MS = 5_000L
         private const val BREATH_MS = 2_400L
+        /** 極光流完一輪的時間 */
+        private const val AURORA_MS = 9_000L
+        /** 對話畫面極光四色（Theme.kt C.aurora*）同色相，亮度壓到 0.34～0.40 讓白字清楚 */
+        private val AURORA = intArrayOf(
+            hsl(222f, 0.75f, 0.38f), hsl(268f, 0.62f, 0.40f), hsl(328f, 0.58f, 0.37f), hsl(172f, 0.60f, 0.30f), hsl(222f, 0.75f, 0.38f),
+        )
         /** 待命呼吸點的更新間隔：20 fps 就夠順，省電 */
         private const val BREATH_FRAME_MS = 50L
         private val BAR_FACTORS = floatArrayOf(0.65f, 1f, 0.85f, 0.55f)

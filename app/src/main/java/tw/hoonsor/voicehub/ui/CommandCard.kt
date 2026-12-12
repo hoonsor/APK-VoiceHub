@@ -56,7 +56,7 @@ fun CommandModeCard() {
     Card {
         ToggleRow(
             "指令模式",
-            "畫面上方包住鏡頭孔的膠囊，背景一直收音；聽到明確指令直接執行（只做安全可復原的動作），不出聲，膠囊顯示聽到的中文與結果：綠＝成功、琥珀＝不是指令、紅＝失敗、暗黃＝要確認沒做、灰＝暫停。點膠囊看最後一句或關閉",
+            "畫面上方包住鏡頭孔的膠囊，背景一直收音；聽到明確指令直接執行（只做安全可復原的動作），查行程這類查詢會唸出結果，其餘不出聲，膠囊顯示聽到的中文與結果：綠＝成功、琥珀＝不是指令、紅＝失敗、暗黃＝要確認沒做、灰＝暫停。點膠囊看最後一句或關閉",
             on,
         ) {
             if (it) {
@@ -64,6 +64,10 @@ fun CommandModeCard() {
             } else CommandMode.stop(ctx)
         }
         Text("狀態：$status", color = if (on) C.ok else C.muted, style = MaterialTheme.typography.bodyMedium)
+        var speak by remember { mutableStateOf(s.commandSpeak) }
+        ToggleRow("唸出查詢結果", "說「唸今日行程」這類查詢時把結果唸出來（用手機內建語音，唸的時候不收音）；關掉只在膠囊顯示文字", speak) {
+            speak = it; s.commandSpeak = it
+        }
         CapsuleNudgeRow()
         Text("辨識方式", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
         ChipRow(CommandEngine.entries.map { it.name to it.label }, engine.name) {

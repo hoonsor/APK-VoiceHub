@@ -271,7 +271,8 @@ class Orchestrator(
     sealed interface CommandOutcome {
         /** 不是指令（聊天、聽不懂）：什麼都不做 */
         data object Ignored : CommandOutcome
-        data class Done(val summary: String) : CommandOutcome
+        /** [speak]：全部都是查詢型（Risk.READ，例如查行程）的動作，結果是要給人聽的，指令模式會唸出來 */
+        data class Done(val summary: String, val speak: Boolean = false) : CommandOutcome
         data class Failed(val message: String) : CommandOutcome
         /** 聽懂了，但不是安全可復原的動作（或要確認）：不執行 */
         data class Blocked(val reason: String) : CommandOutcome
@@ -326,7 +327,8 @@ class Orchestrator(
                 !r.ok -> return CommandOutcome.Failed(r.errorMessage?.ifBlank { null } ?: "${titleOf(call)}失敗")
             }
         }
-        return CommandOutcome.Done(localSummary(results))
+        val readOnly = calls.all { registry.riskOf(it.target, it.action) == Risk.READ }
+        return CommandOutcome.Done(localSummary(results), speak = readOnly)
     }
 
     /** 自訂語音指令（設定 › 自訂語音指令）：說法完全符合才算 */

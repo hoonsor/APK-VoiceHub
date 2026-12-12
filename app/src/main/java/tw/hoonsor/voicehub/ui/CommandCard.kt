@@ -56,7 +56,7 @@ fun CommandModeCard() {
     Card {
         ToggleRow(
             "指令模式",
-            "畫面浮一顆小圓點，背景一直收音；聽到明確指令直接執行（只做安全可復原的動作），不出聲。圓點：藍＝在聽、綠＝成功、紅＝失敗、黃＝聽懂但不安全沒做、灰＝暫停。點圓點看最後一句，拖到下方 ✕ 關閉",
+            "畫面上方包住鏡頭孔的膠囊，背景一直收音；聽到明確指令直接執行（只做安全可復原的動作），不出聲，膠囊顯示聽到的中文與結果：綠＝成功、琥珀＝不是指令、紅＝失敗、暗黃＝要確認沒做、灰＝暫停。點膠囊看最後一句或關閉",
             on,
         ) {
             if (it) {
@@ -64,6 +64,7 @@ fun CommandModeCard() {
             } else CommandMode.stop(ctx)
         }
         Text("狀態：$status", color = if (on) C.ok else C.muted, style = MaterialTheme.typography.bodyMedium)
+        CapsuleNudgeRow()
         Text("辨識方式", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
         ChipRow(CommandEngine.entries.map { it.name to it.label }, engine.name) {
             engine = CommandEngine.valueOf(it)
@@ -84,7 +85,7 @@ fun CommandModeCard() {
         Spacer(Modifier.height(8.dp))
         if (!mic) Text("需要麥克風權限（開啟時會問）。", color = C.warn, style = MaterialTheme.typography.bodyMedium)
         if (!overlay) {
-            Text("沒有「顯示在其他應用程式上層」權限：看不到小圓點，手指鍵盤也沒辦法從背景開啟。", color = C.warn, style = MaterialTheme.typography.bodyMedium)
+            Text("沒有「顯示在其他應用程式上層」權限：沒開無障礙服務時看不到膠囊，手指鍵盤也沒辦法從背景開啟。", color = C.warn, style = MaterialTheme.typography.bodyMedium)
             OutlineButton("去開啟上層顯示") {
                 ctx.startActivity(Intent(SysSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
@@ -99,5 +100,27 @@ fun CommandModeCard() {
             }
             Text("加好後下拉通知欄就有「指令模式」磚，點一下開或關。手指鍵盤可綁「開啟／關閉／切換指令模式」。", color = C.dim, style = MaterialTheme.typography.bodyMedium)
         }
+    }
+}
+
+/** 膠囊位置微調（dp）：ColorOS 回報的鏡頭孔位置不準時用；改完馬上重排 */
+@Composable
+private fun CapsuleNudgeRow() {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("command_capsule", android.content.Context.MODE_PRIVATE) }
+    var dx by remember { mutableIntStateOf(prefs.getInt("dx", 0)) }
+    var dy by remember { mutableIntStateOf(prefs.getInt("dy", 0)) }
+    fun save(x: Int, y: Int) {
+        dx = x.coerceIn(-200, 200); dy = y.coerceIn(-60, 60)
+        prefs.edit().putInt("dx", dx).putInt("dy", dy).apply()
+        tw.hoonsor.voicehub.command.CommandService.instance?.relayoutIndicator()
+    }
+    Text("膠囊位置微調（沒對準鏡頭孔時用）：左右 $dx、上下 $dy", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+    androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+        OutlineButton("上") { save(dx, dy - 1) }
+        OutlineButton("下") { save(dx, dy + 1) }
+        OutlineButton("左") { save(dx - 1, dy) }
+        OutlineButton("右") { save(dx + 1, dy) }
+        OutlineButton("重設") { save(0, 0) }
     }
 }

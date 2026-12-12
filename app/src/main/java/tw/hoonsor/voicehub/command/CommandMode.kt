@@ -18,7 +18,7 @@ import tw.hoonsor.voicehub.assistant.VolumeGestureService
 import tw.hoonsor.voicehub.ui.MainActivity
 
 /**
- * 指令模式（F32）：開啟後畫面浮一顆小圓點，背景一直收音；只執行明確、安全可復原的指令，不出聲，
+ * 指令模式（F32）：開啟後畫面上方出現包住鏡頭孔的膠囊（v0.34.0 前是浮動小圓點），背景一直收音；只執行明確、安全可復原的指令，不出聲，
  * 結果用圓點顏色表示。開關：快速設定磚、設定頁、Agent API（command_mode_on／off／toggle，給手指鍵盤綁）。
  *
  * 麥克風前台服務必須從前景啟動（Android 14 起背景啟動拿不到麥克風），

@@ -184,6 +184,7 @@ class VolumeGestureCore(private val ctx: Context, private val source: String) {
  */
 class VolumeGestureService : Service() {
     private lateinit var core: VolumeGestureCore
+    private var screenOffKeys: ScreenOffVolumeKeys? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -196,6 +197,8 @@ class VolumeGestureService : Service() {
         }
         core = VolumeGestureCore(this, "通知")
         core.register()
+        // 螢幕關著時系統不把音量鍵交給 APP：開媒體工作階段讓音量鍵改媒體音量，音量變化廣播照常由偵測接手
+        screenOffKeys = ScreenOffVolumeKeys(this).also { it.start() }
         running.value = true
         tw.hoonsor.log.HLog.i("Service", "音量鍵待命服務啟動（前台）")
     }
@@ -217,6 +220,8 @@ class VolumeGestureService : Service() {
     override fun onDestroy() {
         tw.hoonsor.log.HLog.i("Service", "音量鍵待命服務停止")
         core.unregister()
+        screenOffKeys?.stop()
+        screenOffKeys = null
         running.value = false
         super.onDestroy()
     }

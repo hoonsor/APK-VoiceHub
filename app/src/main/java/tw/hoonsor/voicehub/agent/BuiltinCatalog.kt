@@ -147,12 +147,12 @@ object BuiltinCatalog {
             listOf("（手指鍵盤）點兩下叫出語音總控"),
         ),
         ActionSpec(
-            "command_mode_on", "開啟指令模式", "開啟指令模式：畫面浮一顆小圓點，背景一直收音，聽到明確指令就直接執行（只做安全可復原的動作），不出聲，結果用圓點顏色表示。在對話中開啟時，對話視窗關掉後才開始聽。", Risk.REVERSIBLE,
+            "command_mode_on", "開啟指令模式", "開啟指令模式：畫面上方出現包住鏡頭孔的小膠囊，背景一直收音，聽到明確指令就直接執行（只做安全可復原的動作），不出聲，結果用圓點顏色表示。在對話中開啟時，對話視窗關掉後才開始聽。", Risk.REVERSIBLE,
             obj(),
             listOf("開啟指令模式", "進入指令模式", "打開浮動指令"),
         ),
         ActionSpec(
-            "command_mode_off", "關閉指令模式", "關閉指令模式：收起小圓點、停止背景收音。", Risk.REVERSIBLE,
+            "command_mode_off", "關閉指令模式", "關閉指令模式：收起膠囊、停止背景收音。", Risk.REVERSIBLE,
             obj(),
             listOf("關閉指令模式", "結束指令模式"),
         ),

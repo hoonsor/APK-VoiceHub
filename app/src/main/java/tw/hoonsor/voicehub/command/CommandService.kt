@@ -47,7 +47,7 @@ import tw.hoonsor.voicehub.voice.Wav
 class CommandService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val main = Handler(Looper.getMainLooper())
-    private var bubble: CommandBubble? = null
+    private var bubble: CommandIndicator? = null
     @Volatile private var worker: Thread? = null
     @Volatile private var running = false
     /** 一次處理一句；處理中又講話就丟掉（避免排隊越積越多，執行時機也不對了） */
@@ -74,7 +74,7 @@ class CommandService : Service() {
         startForeground(ONGOING_ID, ongoing("聆聽中"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         Graph.settings.commandOn = true
         CommandMode.setOn(true)
-        if (bubble == null) bubble = CommandBubble(this) { CommandMode.stop(this) }
+        if (bubble == null) bubble = newIndicator()
         bubble?.show()
         tw.hoonsor.voicehub.wake.WakeFeature.refresh() // 喚醒詞讓出麥克風，改由指令模式聽「嘿賈維斯」
         refresh()
@@ -97,6 +97,22 @@ class CommandService : Service() {
         tw.hoonsor.voicehub.wake.WakeFeature.refresh()
         tile()
         super.onDestroy()
+    }
+
+    /** v0.34.0 起用上方膠囊（包住鏡頭孔）；倬 2026-12-12 決定取代浮動小圓點 */
+    private fun newIndicator(): CommandIndicator = CommandCapsule(this) { CommandMode.stop(this) }
+
+    /** 無障礙服務連上或關掉時重建膠囊：有它才蓋得住狀態列與鎖定畫面，關掉時系統會把那個視窗拿掉 */
+    fun rebuildIndicator() {
+        val old = bubble ?: return
+        old.hide()
+        bubble = newIndicator().also { it.show() }
+        refresh()
+    }
+
+    /** 設定頁微調位置後重新排版 */
+    fun relayoutIndicator() {
+        (bubble as? CommandCapsule)?.relayout()
     }
 
     /** 關閉指令模式：停收音、收圓點、停服務 */
@@ -263,7 +279,7 @@ class CommandService : Service() {
             CommandOutcome.Failed(e.message ?: e.javaClass.simpleName)
         }
         val (state, result) = when (outcome) {
-            CommandOutcome.Ignored -> null to "不是指令，沒有動作"
+            CommandOutcome.Ignored -> BubbleState.NOT_COMMAND to "不是指令，沒有動作"
             is CommandOutcome.Done -> BubbleState.SUCCESS to outcome.summary.ifBlank { "完成" }
             is CommandOutcome.Failed -> BubbleState.FAILED to "失敗：${outcome.message}"
             is CommandOutcome.Blocked -> BubbleState.BLOCKED to "沒執行：${outcome.reason}"
@@ -272,7 +288,8 @@ class CommandService : Service() {
         // 先回到持續狀態「在聽」，再閃結果色：閃完圓點會回到閃之前的持續狀態（不能停在「處理中」）
         bubble?.setState(BubbleState.LISTENING)
         state?.let { bubble?.setState(it) }
-        if (state != null || tw.hoonsor.voicehub.BuildConfig.DEBUG) CommandMode.log("「$heard」→ $result")
+        // 「不是指令」不寫紀錄（旁人講話也會被聽到，不留內容）
+        if (outcome !is CommandOutcome.Ignored || tw.hoonsor.voicehub.BuildConfig.DEBUG) CommandMode.log("「$heard」→ $result")
     }
 
     /**

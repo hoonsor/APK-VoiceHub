@@ -265,6 +265,7 @@ class VolumeGestureService : Service() {
 
         fun log(msg: String) {
             val time = SimpleDateFormat("HH:mm:ss.S", Locale.TAIWAN).format(Date())
+            val msg = msg + ScreenOffVolumeKeys.stateTag()
             logFlow.value = (listOf("$time  $msg") + logFlow.value).take(LOG_MAX)
             // 同一筆也寫進 APP Log（會留存、可匯出）；畫面上只顯示最近 LOG_MAX 筆
             tw.hoonsor.log.HLog.i("偵測", msg)

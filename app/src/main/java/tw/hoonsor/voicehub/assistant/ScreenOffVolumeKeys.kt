@@ -15,9 +15,9 @@ import android.os.PowerManager
 /**
  * 螢幕關著時接音量鍵（v0.34.0）。
  *
- * 螢幕關著、沒有在播聲音時，系統把音量鍵整個丟掉：無障礙服務收不到、音量也不會變（倬 2026-12-12 實機 Log：
- * 關螢幕按完全沒有紀錄；模擬器 API 37 也一樣，連媒體工作階段都收不到）。有聲音在播時，系統才會拿音量鍵調媒體音量，
- * 所以螢幕一關就播一段無聲音訊，音量變化廣播再由 [VolumeGestureCore] 偵測（跟聽音樂時同一條路），按完照常還原音量。
+ * 備案（v0.34.1 起預設關閉）：模擬器 API 37 螢幕關著、沒在播聲音時把音量鍵整個丟掉；有聲音在播時系統才拿音量鍵調媒體音量，
+ * 所以螢幕一關就播一段無聲音訊，音量變化廣播再由 [VolumeGestureCore] 偵測。
+ * 倬的 OPPO 實機上熄屏時加減加、加加減減照樣有效（2026-12-12），所以實機不一定需要；等診斷紀錄（[stateTag]）證實再決定。
  *
  * - 代價：播放期間手機不會深度休眠，比較耗電。所以只在螢幕關掉後的一段時間內有效（設定 volumeScreenOffMinutes，預設 10 分鐘）。
  * - 別的 APP 同時在播也沒關係：不要音訊焦點、聲音是靜音，音量鍵照樣調媒體音量、照樣偵測得到。
@@ -34,16 +34,19 @@ class ScreenOffVolumeKeys(private val ctx: Context) {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_SCREEN_OFF -> { screenOff = true; update("螢幕關閉") }
-                Intent.ACTION_SCREEN_ON -> { screenOff = false; update("螢幕亮起") }
+                Intent.ACTION_SCREEN_OFF -> { screenOff = true; VolumeGestureService.log("[螢幕] 關閉"); update("螢幕關閉") }
+                Intent.ACTION_SCREEN_ON -> { screenOff = false; VolumeGestureService.log("[螢幕] 亮起"); update("螢幕亮起") }
+                Intent.ACTION_USER_PRESENT -> VolumeGestureService.log("[螢幕] 解鎖")
             }
         }
     }
 
     fun start() {
-        val f = IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON) }
+        val f = IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }
         ctx.registerReceiver(screenReceiver, f)
+        appCtx = ctx.applicationContext
         screenOff = !power.isInteractive
+        logSystemKeySettings(ctx)
         update("啟動")
     }
 
@@ -95,11 +98,50 @@ class ScreenOffVolumeKeys(private val ctx: Context) {
             return
         }
         track = t
+        silentPlaying = true
         VolumeGestureService.log("[熄屏] 接手音量鍵（$why）")
     }
 
     private fun release() {
         track?.let { t -> runCatching { t.stop(); t.release() } }
         track = null
+        silentPlaying = false
+    }
+
+    companion object {
+        @Volatile private var appCtx: Context? = null
+        @Volatile var silentPlaying = false
+            private set
+
+        /**
+         * 診斷用（v0.34.1，倬 2026-12-12：熄屏時加減加、加加減減有效，減減減開不了指令模式）：
+         * 每筆偵測紀錄後面加上當下的螢幕狀態，分得出「螢幕關著」與「亮著停在鎖定畫面」。
+         */
+        fun stateTag(): String {
+            val c = appCtx ?: return ""
+            val on = c.getSystemService(PowerManager::class.java).isInteractive
+            val locked = c.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+            val parts = listOf(if (on) "螢幕亮" else "螢幕關") + (if (locked) listOf("鎖定") else emptyList()) +
+                (if (silentPlaying) listOf("無聲音訊中") else emptyList())
+            return "〔${parts.joinToString("·")}〕"
+        }
+
+        /**
+         * 只寫進 APP Log：列出系統設定裡跟音量鍵、熄屏手勢、快速相機有關的項目（不同廠牌名稱不同，所以用關鍵字掃），
+         * 用來查 ColorOS 是不是在螢幕關著時先把音量下鍵拿去做別的事。只讀名稱與數值，不含個資。
+         */
+        private fun logSystemKeySettings(ctx: Context) {
+            val key = Regex("volume|vol_key|snapshot|quick_?camera|camera_?double|double_?(click|tap|press)|screen_?off|gesture|flashlight|torch|blackscreen|black_screen", RegexOption.IGNORE_CASE)
+            // 各音量串流的大小（volume_music_speaker 之類）跟按鍵行為無關，略過免得太長
+            val streamLevel = Regex("^volume_(music|alarm|voice|ring|notification|bluetooth|system|tts|accessibility|assistant|dtmf|call)", RegexOption.IGNORE_CASE)
+            for ((name, uri) in listOf("system" to android.provider.Settings.System.CONTENT_URI, "secure" to android.provider.Settings.Secure.CONTENT_URI, "global" to android.provider.Settings.Global.CONTENT_URI)) {
+                val found = runCatching {
+                    ctx.contentResolver.query(uri, arrayOf("name", "value"), null, null, null)?.use { c ->
+                        buildList { while (c.moveToNext()) { val n = c.getString(0) ?: continue; if (key.containsMatchIn(n) && !streamLevel.containsMatchIn(n)) add("$n=${c.getString(1)?.take(40)}") } }
+                    }
+                }.getOrNull()
+                tw.hoonsor.log.HLog.i("診斷", "系統設定（$name）音量鍵相關：${found?.joinToString("、") ?: "讀不到"}")
+            }
+        }
     }
 }

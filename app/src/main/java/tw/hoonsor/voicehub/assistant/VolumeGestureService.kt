@@ -33,6 +33,7 @@ import tw.hoonsor.voicehub.voice.VolumeBinding
 import tw.hoonsor.voicehub.voice.VolumeBindings
 import tw.hoonsor.voicehub.voice.VolumeGestureDispatcher
 import tw.hoonsor.voicehub.voice.VolumePattern
+import tw.hoonsor.voicehub.voice.VolumePatterns
 import tw.hoonsor.voicehub.voice.VolumeSpeed
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -80,22 +81,30 @@ class VolumeGestureCore(private val ctx: Context, private val source: String) {
     }
 
     fun unregister() {
+        main.removeCallbacks(settleTask)
         runCatching { ctx.unregisterReceiver(receiver) }
     }
 
     fun reload() {
+        main.removeCallbacks(settleTask)
         detector = newDetector().also { it.sync(audio.getStreamVolume(AudioManager.STREAM_MUSIC)) }
     }
 
     private fun newDetector(): VolumeGestureDispatcher<VolumeBinding?> {
         val s = Graph.settings
-        val entries = mutableListOf<Pair<VolumeBinding?, VolumePattern>>()
+        val entries = mutableListOf<Pair<VolumeBinding?, List<Int>>>()
         // 叫出語音總控排第一：設定重複時（例如還原舊備份）以它為準
-        if (s.volumeGesture) entries += null to VolumePattern.of(s.volumePattern)
+        if (s.volumeGesture) entries += null to VolumePattern.of(s.volumePattern).steps
         VolumeBindings.parse(s.volumeBindings).filter { it.enabled }.forEach { b ->
-            VolumePattern.orNull(b.pattern)?.let { entries += b to it }
+            VolumePatterns.stepsOf(b.pattern)?.let { entries += b to it }
         }
-        return VolumeGestureDispatcher(entries, VolumeSpeed.of(s.volumeSpeed))
+        return VolumeGestureDispatcher.ofSteps(entries, VolumeSpeed.of(s.volumeSpeed))
+    }
+
+    /** 等待時間到：等著的那一組沒有被接下來的按鍵推翻，執行它 */
+    private val settleTask = Runnable {
+        val m = detector.timeout(SystemClock.elapsedRealtime()) ?: return@Runnable
+        act(m, "（${detector.settleMs / 1000.0} 秒內沒再按）")
     }
 
     /** 無障礙服務收到實體音量鍵（按下那一刻，音量還沒變）；dir：+1 加、-1 減，eventTime 是 KeyEvent 的 uptimeMillis */
@@ -112,18 +121,31 @@ class VolumeGestureCore(private val ctx: Context, private val source: String) {
 
     private fun handle(before: Int, after: Int, at: Long, what: String, observed: Boolean = false) {
         val match = if (observed) detector.feedObserved(before, after, at) else detector.feed(before, after, at)
+        main.removeCallbacks(settleTask)
         if (match == null) {
-            VolumeGestureService.log("[$source] $what")
+            val waiting = detector.pendingMatch
+            val deadline = detector.pendingDeadline
+            if (waiting != null && deadline != null) {
+                // 可能是更長按法的開頭：等一下沒再按才執行
+                main.postDelayed(settleTask, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                VolumeGestureService.log("[$source] $what：符合「${waiting.short}」，等 ${detector.settleMs / 1000.0} 秒看有沒有再按")
+            } else {
+                VolumeGestureService.log("[$source] $what")
+            }
             return
         }
+        act(match, what)
+    }
+
+    private fun act(match: VolumeGestureDispatcher.Match<VolumeBinding?>, what: String) {
         val binding = match.key
         if (binding != null) {
             // 快捷動作：鎖定時照樣執行（不受「螢幕鎖定時叫出」限制），目標 APP 的畫面自己會處理鎖定畫面
             val locked = runCatching { LockLaunch.locked(ctx) }.getOrDefault(false)
             restore(match.original)
             Graph.appScope.launch {
-                runCatching { VolumeShortcutRunner.run(ctx, binding, "[$source] 按法${match.pattern.short}", locked) }
-                    .onFailure { VolumeGestureService.log("[$source] 按法${match.pattern.short}：執行 ${binding.displayName} → 失敗：${it.javaClass.simpleName}") }
+                runCatching { VolumeShortcutRunner.run(ctx, binding, "[$source] 按法${match.short}", locked) }
+                    .onFailure { VolumeGestureService.log("[$source] 按法${match.short}：執行 ${binding.displayName} → 失敗：${it.javaClass.simpleName}") }
             }
             return
         }
@@ -210,7 +232,7 @@ class VolumeGestureService : Service() {
         val shortcuts = VolumeBindings.parse(s.volumeBindings).filter { it.enabled }
         val text = listOfNotNull(
             if (s.volumeGesture) "按「${VolumePattern.of(s.volumePattern).label}」叫出語音總控" else null,
-            shortcuts.takeIf { it.isNotEmpty() }?.let { list -> list.joinToString("、") { "「${VolumePattern.of(it.pattern).short}」${it.actionTitle.ifBlank { it.action }}" } },
+            shortcuts.takeIf { it.isNotEmpty() }?.let { list -> list.joinToString("、") { "「${VolumePatterns.short(it.pattern)}」${it.actionTitle.ifBlank { it.action }}" } },
         ).joinToString("；")
         return Notification.Builder(this, CHANNEL_IDLE)
             .setSmallIcon(R.drawable.ic_tile)

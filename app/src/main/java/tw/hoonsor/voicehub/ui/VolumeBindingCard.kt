@@ -41,6 +41,9 @@ import tw.hoonsor.voicehub.ui.theme.C
 import tw.hoonsor.voicehub.voice.VolumeBinding
 import tw.hoonsor.voicehub.voice.VolumeBindings
 import tw.hoonsor.voicehub.voice.VolumePattern
+import tw.hoonsor.voicehub.voice.VolumePatterns
+import tw.hoonsor.voicehub.voice.VolumeSpeed
+import tw.hoonsor.voicehub.voice.VolumeGestureDispatcher
 
 /**
  * 設定 › 音量鍵快捷動作：某個按法直接執行某個 APP 的動作（不叫出對話畫面、不唸）。
@@ -103,7 +106,7 @@ fun VolumeBindingCard() {
                     onTest = {
                         result = "執行中…" to null
                         scope.launch {
-                            val outcome = runCatching { VolumeShortcutRunner.run(ctx, b, "[測試] ${VolumePattern.of(b.pattern).short}") }
+                            val outcome = runCatching { VolumeShortcutRunner.run(ctx, b, "[測試] ${VolumePatterns.short(b.pattern)}") }
                                 .getOrElse { "失敗：${it.message ?: it.javaClass.simpleName}" }
                             result = "${b.displayName} → $outcome" to !outcome.startsWith("失敗")
                         }
@@ -126,7 +129,7 @@ fun VolumeBindingCard() {
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("刪除快捷動作") },
-            text = { Text("要刪除「${VolumePattern.of(b.pattern).label}」→「${b.displayName}」嗎？") },
+            text = { Text("要刪除「${VolumePatterns.label(b.pattern)}」→「${b.displayName}」嗎？") },
             confirmButton = { TextButton({ save(list.filter { it.id != b.id }); deleting = null }) { Text("刪除") } },
             dismissButton = { TextButton({ deleting = null }) { Text("取消") } },
         )
@@ -146,7 +149,7 @@ private fun BindingRow(
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("「${VolumePattern.of(b.pattern).label}」", color = C.text, style = MaterialTheme.typography.bodyLarge)
+                Text("「${VolumePatterns.label(b.pattern)}」", color = C.text, style = MaterialTheme.typography.bodyLarge)
                 Text(
                     "→ ${b.appLabel.ifBlank { b.target }}・${b.actionTitle.ifBlank { b.action }}" +
                         (if (b.params.length() > 0) "（${paramsText(b.params)}）" else ""),
@@ -160,6 +163,31 @@ private fun BindingRow(
             OutlineButton("測試", icon = Glyph.Play, onClick = onTest)
             OutlineButton("編輯", onClick = onEdit)
             OutlineButton("刪除", icon = Glyph.Cross, onClick = onDelete)
+        }
+    }
+}
+
+private const val CUSTOM = "__custom__"
+
+/** 自訂按法：按「加」「減」依序加入，「退一格」「清除」修改；3～6 下 */
+@Composable
+private fun CustomPatternBuilder(steps: List<Int>, onChange: (List<Int>) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Text(
+            if (steps.isEmpty()) "依序按「加」「減」組出按法（${VolumePatterns.MIN_STEPS}～${VolumePatterns.MAX_STEPS} 下）"
+            else "按法：${VolumePatterns.stepsLabel(steps)}（${steps.size} 下）",
+            color = if (steps.size in VolumePatterns.MIN_STEPS..VolumePatterns.MAX_STEPS) C.text else C.muted,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+            val full = steps.size >= VolumePatterns.MAX_STEPS
+            OutlineButton("加", enabled = !full) { onChange(steps + 1) }
+            OutlineButton("減", enabled = !full) { onChange(steps + -1) }
+            OutlineButton("退一格", enabled = steps.isNotEmpty()) { onChange(steps.dropLast(1)) }
+            OutlineButton("清除", enabled = steps.isNotEmpty()) { onChange(emptyList()) }
+        }
+        if (steps.isNotEmpty() && steps.size < VolumePatterns.MIN_STEPS) {
+            Text("至少要 ${VolumePatterns.MIN_STEPS} 下，太短容易平常調音量就誤觸", color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }
@@ -197,8 +225,44 @@ private fun BindingEditor(
         val items = VolumePattern.entries.map { p ->
             val why = VolumeBindings.conflict(p.name, assistantPattern, list, original?.id)
             p.name to (p.label + if (why != null) "（已使用）" else "")
+        } + (CUSTOM to "自訂…")
+        // 自訂按法（倬 2026-12-12）：用「加」「減」組出 3～6 下
+        var custom by remember { mutableStateOf(VolumePatterns.stepsOf(original?.pattern)?.takeIf { VolumePatterns.isCustom(original?.pattern) } ?: emptyList()) }
+        var customOn by remember { mutableStateOf(VolumePatterns.isCustom(original?.pattern)) }
+        ChipRow(items, if (customOn) CUSTOM else pattern) {
+            picker.error = ""
+            if (it == CUSTOM) {
+                customOn = true
+                pattern = if (custom.size >= VolumePatterns.MIN_STEPS) VolumePatterns.keyOf(custom) else ""
+            } else {
+                customOn = false
+                pattern = it
+            }
         }
-        ChipRow(items, pattern) { pattern = it; picker.error = "" }
+        if (customOn) {
+            CustomPatternBuilder(custom) { steps ->
+                custom = steps
+                picker.error = ""
+                pattern = if (steps.size >= VolumePatterns.MIN_STEPS) VolumePatterns.keyOf(steps) else "SEQ:"
+            }
+        }
+        // 跟其他按法的關係：重複就提示；是別組的開頭（或別組是它的開頭）就說明會多等一下
+        if (pattern.isNotBlank() && VolumePatterns.stepsOf(pattern) != null) {
+            val others = buildList {
+                if (s.volumeGesture) add(assistantPattern)
+                list.filter { it.id != original?.id }.forEach { add(it.pattern) }
+            }
+            val why = VolumeBindings.conflict(pattern, assistantPattern, list, original?.id)
+            val settle = VolumeGestureDispatcher.settleFor(VolumeSpeed.of(s.volumeSpeed).gapMs) / 1000.0
+            val longer = VolumePatterns.extendedBy(pattern, others)
+            val shorter = others.filter { pattern in VolumePatterns.extendedBy(it, listOf(pattern)) }
+            val note = buildList {
+                if (why != null) add(why)
+                if (longer.isNotEmpty()) add("「${VolumePatterns.label(pattern)}」是「${longer.joinToString("」「") { VolumePatterns.label(it) }}」的開頭：按完要等 $settle 秒沒再按才執行")
+                if (shorter.isNotEmpty()) add("「${shorter.joinToString("」「") { VolumePatterns.label(it) }}」是這個按法的開頭：按那一組時會等 $settle 秒確認你沒有接著按")
+            }
+            if (note.isNotEmpty()) Text(note.joinToString("\n"), color = if (why != null) C.danger else C.warn, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+        }
         ActionPicker(
             picker, catalogs,
             destructiveNote = "這個動作要確認：音量鍵快捷動作沒辦法確認，不能綁。",

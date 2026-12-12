@@ -669,6 +669,12 @@ private fun VolumeGestureCard() {
             VolumeGestureService.sync(ctx)
         }
         if (patternNote.isNotBlank()) Text(patternNote, color = C.warn, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+        // 叫出的按法是某組快捷動作的開頭（例如 加減加 與自訂的 加減加減）：說明會多等一下
+        val longer = tw.hoonsor.voicehub.voice.VolumePatterns.extendedBy(pattern, tw.hoonsor.voicehub.voice.VolumeBindings.parse(s.volumeBindings).map { it.pattern })
+        if (longer.isNotEmpty()) {
+            val settle = tw.hoonsor.voicehub.voice.VolumeGestureDispatcher.settleFor(VolumeSpeed.of(s.volumeSpeed).gapMs) / 1000.0
+            Text("「${VolumePattern.of(pattern).label}」是快捷動作「${longer.joinToString("」「") { tw.hoonsor.voicehub.voice.VolumePatterns.label(it) }}」的開頭：按完要等 $settle 秒沒再按才叫出", color = C.warn, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+        }
         Text("按的速度", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
         var speed by remember { mutableStateOf(s.volumeSpeed) }
         ChipRow(VolumeSpeed.entries.map { it.name to it.label }, speed) {

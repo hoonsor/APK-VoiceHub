@@ -15,7 +15,7 @@ import tw.hoonsor.voicehub.voice.VolumeSpeed
 
 /** 音量鍵快捷動作：4 下的時間放寬、多組偵測互不誤判、設定存取與重複檢查 */
 class VolumeBindingsTest {
-    private fun dispatcher(speed: VolumeSpeed = VolumeSpeed.FAST) = VolumeGestureDispatcher(
+    private fun dispatcher(speed: VolumeSpeed = VolumeSpeed.FAST) = VolumeGestureDispatcher.of(
         listOf("assistant" to VolumePattern.UP_DOWN_UP, "quick" to VolumePattern.UP2_DOWN2),
         speed,
     )
@@ -58,7 +58,7 @@ class VolumeBindingsTest {
         val r = press(dispatcher(), 5, listOf(1, 1, -1, -1))
         assertTrue(r.take(3).all { it == null })
         assertEquals("quick", r[3]?.key)
-        assertEquals(VolumePattern.UP2_DOWN2, r[3]?.pattern)
+        assertEquals(VolumePattern.UP2_DOWN2.steps, r[3]?.steps)
         assertEquals(5, r[3]?.original)
     }
 
@@ -89,7 +89,7 @@ class VolumeBindingsTest {
         val all = VolumePattern.entries
         for (a in all) for (b in all) {
             if (a == b) continue
-            val d = VolumeGestureDispatcher(listOf("A" to a, "B" to b), VolumeSpeed.FAST)
+            val d = VolumeGestureDispatcher.of(listOf("A" to a, "B" to b), VolumeSpeed.FAST)
             val r = press(d, 50, a.steps)
             assertEquals("${a.label} vs ${b.label}", "A", r.last()?.key)
             assertTrue(r.dropLast(1).all { it == null })
@@ -97,7 +97,7 @@ class VolumeBindingsTest {
     }
 
     @Test fun duplicatePatternFirstEntryWins() {
-        val d = VolumeGestureDispatcher(listOf("assistant" to VolumePattern.UP2_DOWN2, "quick" to VolumePattern.UP2_DOWN2), VolumeSpeed.FAST)
+        val d = VolumeGestureDispatcher.of(listOf("assistant" to VolumePattern.UP2_DOWN2, "quick" to VolumePattern.UP2_DOWN2), VolumeSpeed.FAST)
         assertEquals("assistant", press(d, 5, listOf(1, 1, -1, -1)).last()?.key)
     }
 
@@ -111,7 +111,7 @@ class VolumeBindingsTest {
     }
 
     @Test fun emptyDispatcherNeverMatches() {
-        val d = VolumeGestureDispatcher<String>(emptyList(), VolumeSpeed.FAST)
+        val d = VolumeGestureDispatcher.of<String>(emptyList(), VolumeSpeed.FAST)
         assertTrue(d.isEmpty)
         assertTrue(press(d, 5, listOf(1, -1, 1)).all { it == null })
     }

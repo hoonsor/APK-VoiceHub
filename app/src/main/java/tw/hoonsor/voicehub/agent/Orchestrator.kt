@@ -51,6 +51,8 @@ class Orchestrator(
         val private: Boolean = false,
         /** APP 稍後要點畫面（方格點擊、滑動）：對話視窗要立刻收起、不唸回覆，不然點到的是對話視窗 */
         val closeNow: Boolean = false,
+        /** 電腦 A 語音總機的回覆（可能含公務內容）：強制只用手機內建 TTS，不管「行程用雲端聲音」開關；不進給 AI 的對話紀錄 */
+        val localOnly: Boolean = false,
     )
 
     private data class Pending(val call: PlannedCall, val token: String, val utterance: String)
@@ -59,6 +61,7 @@ class Orchestrator(
     /** 用說的新增／修改／刪除行程，等倬說「確定」 */
     private var calPending: CalendarVoice.Op? = null
     private val calendarVoice = CalendarVoice(context, settings)
+    private val bridge = tw.hoonsor.voicehub.bridge.SessionBridgeClient({ settings.bridgeBaseUrl }, onLog = { tw.hoonsor.log.HLog.i("總機", it) })
     /** 只說了「派工」或「專案規劃」沒講內容，下一句話就是內容；記住是哪一種 */
     private var awaitingDispatch: DispatchTrigger.Request? = null
     private val history = ArrayDeque<ChatMessage>()
@@ -118,6 +121,13 @@ class Orchestrator(
         }
         if (DispatchTrigger.listQuery(utterance)) {
             return runDirect(utterance, "dispatch_status", JSONObject(), onEvent)
+        }
+        // 語音總機（電腦 A 的 Claude 對話狀況）：本機判斷句型、不經 AI。回覆可能含公務內容 → 只用內建 TTS、不進對話紀錄（D3）
+        // 要排在派工觸發詞之前：「利姆路專案做到哪」開頭是「利姆路」。自訂語音指令完全符合時讓給自訂指令
+        if (customCall(utterance) == null) tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.parse(utterance)?.let { q ->
+            onEvent(Event.PhaseChanged(Phase.EXECUTING))
+            val text = bridge.ask(q)
+            return remember(utterance, Reply(text, private = true, localOnly = true))
         }
         DispatchTrigger.parse(utterance)?.let { req ->
             if (req.text.isEmpty()) {
@@ -431,7 +441,11 @@ class Orchestrator(
     /** 記住最近幾輪對話（「再加五分鐘」這種接續指令需要上下文） */
     private fun remember(utterance: String, reply: Reply): Reply {
         history += ChatMessage("user", utterance)
-        val said = if (reply.private) "（已在手機上唸出行程，內容不保留）" else reply.text
+        val said = when {
+            reply.localOnly -> "（已在手機上唸出電腦 A 的對話狀況，內容不保留）"
+            reply.private -> "（已在手機上唸出行程，內容不保留）"
+            else -> reply.text
+        }
         history += ChatMessage("assistant", JSONObject().put("say", said).put("calls", JSONArray()).toString())
         while (history.size > MAX_HISTORY * 2) history.removeFirst()
         return reply

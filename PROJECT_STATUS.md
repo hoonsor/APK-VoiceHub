@@ -30,6 +30,7 @@
 ## 版本歷程
 | 版本 | 日期 | commit | 變更 | 為什麼 |
 |---|---|---|---|---|
+| v0.34.0 | 2026-12-12 | （本次） | 語音總機查詢（F42）：說「找一下〈X〉專案／的對話」「〈X〉現在做到哪」「現在總共有幾個對話」「最常用的對話最新回應」，本機判斷句型（bridge/SessionBridge.kt，排在派工觸發詞之前、讓給自訂語音指令），呼叫電腦 A 的語音總機（40-利姆路/session-bridge，`https://desktop-5dm4edt.tail71361e.ts.net:8781`，Tailscale 身分驗證、不需金鑰）並唸 speak；回覆標 localOnly：強制手機內建 TTS（就算開了行程雲端聲音）、不進給 AI 的對話紀錄（D3）；設定 › 語音總機（網址＋測試連線）；說明書新章（SessionBridgeTest 11 項） | 倬 2026-12-12：想用語音直接知道電腦上各 Claude 對話的狀況與最新回應；規劃稿 `42-語音總控制APP/docs/PLAN-語音查詢與遙控Claude工作階段-v0.1.md` M1 |
 | v0.33.0 | 2026-12-12 | （本次） | 音量鍵快捷動作開放指令模式（F41）：VolumeBindingCard 原本沿用 CommandRules.NOT_IN_COMMAND_MODE 把 command_mode_on／off／toggle 藏起來，改用 VolumeBindings.EXCLUDED_ACTIONS（只擋 assistant_listen）；CommandToggleActivity 在鎖定或螢幕關著時 setShowWhenLocked＋setTurnScreenOn，等 onResume 才 startForeground | 倬 2026-12-12：語音總控沒有開指令模式的動作可綁，要螢幕關著用音量鍵開 |
 | v0.32.0 | 2026-12-12 | | 音量鍵自訂按法（F40）：VolumePatterns（按法代碼：內建名稱或 SEQ:+-+-，等於內建的存成內建名稱）；VolumeGestureDispatcher 改成共用一串按鍵、取最長的符合，短按法是長按法開頭時先等 settleFor＝每下間隔＋0.1 秒（快 1 秒、慢 2.6 秒），pendingDeadline／timeout 由 VolumeGestureCore 用 Handler 排程；重複檢查改比對步驟；快捷動作編輯畫面加「自訂…」（加、減、退一格、清除）與衝突／等待提示，叫出設定也提示 | 倬 2026-12-12：要自訂音量鍵按法綁任何動作，例如加減加減開指令模式；跟現有按法重疊時用「按完等 1 秒沒再按才執行」解決 |
 | v0.31.0 | 2026-12-12 | | APP 介面折疊（F39）：新增 ui/Fold.kt（FoldStore 存在 ui_fold 偏好、同一畫面一次只展開一塊；FoldSection 標題＋一行狀態摘要，展開後把標題捲回畫面；HelpText 長說明點了才展開）；設定分頁 13 塊全部折疊並分三組、儲存鈕移進各自區塊；健康檢查 HealthItem 加 help 參數、已連線 APP 清單折疊；按鈕分頁排版折疊；動作目錄 APP 卡預設收合；MANUAL 的「設定 › 語音」改成「設定 › 語音與朗讀」 | 倬 2026-12-12：設定與說明太多，要拖很久才到想改的項目 |

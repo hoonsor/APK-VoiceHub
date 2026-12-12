@@ -566,6 +566,24 @@ fun SettingsScreen() {
         }
         }
 
+        FoldSection("settings", "bridge", "語音總機（電腦 A 的 Claude 對話）", host(s.bridgeBaseUrl)) {
+        Card {
+            var bridgeUrl by remember { mutableStateOf(s.bridgeBaseUrl) }
+            var bridgeMsg by remember { mutableStateOf("" to (null as Boolean?)) }
+            Field("語音總機網址（40 號 session-bridge，經 Tailscale，不需金鑰）", bridgeUrl, { bridgeUrl = it; s.bridgeBaseUrl = it.ifBlank { Settings.DEFAULT_BRIDGE_BASE } })
+            Spacer(Modifier.height(8.dp))
+            OutlineButton("測試連線", icon = Glyph.Bolt) {
+                bridgeMsg = "測試中…" to null
+                scope.launch {
+                    val t = tw.hoonsor.voicehub.bridge.SessionBridgeClient({ s.bridgeBaseUrl }).health()
+                    bridgeMsg = t to (t != tw.hoonsor.voicehub.bridge.SessionBridgeClient.OFFLINE_SPEECH && t != tw.hoonsor.voicehub.bridge.SessionBridgeClient.FORBIDDEN_SPEECH)
+                }
+            }
+            ResultText(bridgeMsg.first, bridgeMsg.second)
+            HelpText("說「語音總控現在做到哪」「找一下利姆路的對話」「有幾個對話」。回覆可能有公務內容，一律用手機內建聲音唸，不送任何雲端 AI。輸入後立刻生效。", Modifier.padding(top = 6.dp))
+        }
+        }
+
         SectionTitle("語音與叫出")
         FoldSection("settings", "voice", "語音與朗讀", engine.label.substringBefore("（") + " · " + (if (tts) "唸出回覆" else "不唸") + " · 導航預設" + navLabel(s.navMode)) {
         Card {

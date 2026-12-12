@@ -230,6 +230,11 @@ class Settings(context: Context) {
         get() = p.getString("inboxBaseUrl", DEFAULT_INBOX_BASE) ?: DEFAULT_INBOX_BASE
         set(v) = p.edit().putString("inboxBaseUrl", v.trim()).apply()
 
+    // ---- 語音總機（40-利姆路 session-bridge，電腦 A，經 Tailscale，不需金鑰） ----
+    var bridgeBaseUrl: String
+        get() = p.getString("bridgeBaseUrl", DEFAULT_BRIDGE_BASE) ?: DEFAULT_BRIDGE_BASE
+        set(v) = p.edit().putString("bridgeBaseUrl", v.trim()).apply()
+
     /** 分享畫面上次選的目標（ShareTarget.key） */
     var lastShareTarget: String?
         get() = p.getString("lastShareTarget", null)
@@ -249,6 +254,7 @@ class Settings(context: Context) {
         const val DEFAULT_DISPATCH_BASE = "https://hoonsoropenclaw.tail71361e.ts.net"
         const val DEFAULT_WORKSHOP_BASE = "https://desktop-5dm4edt.tail71361e.ts.net:8443"
         const val DEFAULT_INBOX_BASE = "https://desktop-5dm4edt.tail71361e.ts.net:8444"
+        const val DEFAULT_BRIDGE_BASE = "https://desktop-5dm4edt.tail71361e.ts.net:8781"
     }
 }
 

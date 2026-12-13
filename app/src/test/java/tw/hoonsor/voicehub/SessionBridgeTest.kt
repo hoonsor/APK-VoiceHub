@@ -10,6 +10,7 @@ import tw.hoonsor.voicehub.agent.FastPath
 import tw.hoonsor.voicehub.agent.GridPhrase
 import tw.hoonsor.voicehub.agent.Places
 import tw.hoonsor.voicehub.bridge.SessionBridgeClient
+import tw.hoonsor.voicehub.bridge.SessionBridgePick
 import tw.hoonsor.voicehub.bridge.SessionBridgeTrigger
 import tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Kind
 import tw.hoonsor.voicehub.calendar.CalendarTrigger
@@ -219,5 +220,166 @@ class SessionBridgeTest {
 
         val denied = SessionBridgeClient({ "https://bridge.test" }, { _, _ -> SessionBridgeClient.HttpResult(403, "") })
         assertEquals(SessionBridgeClient.FORBIDDEN_SPEECH, denied.health())
+    }
+
+    // ======== v0.36.0：語音清單、反問第幾個 ========
+
+    @Test fun listAdd() {
+        // 〈X〉是「這個／剛剛那個／這個對話」或空白：不帶 q（電腦端用剛剛查到的那個）
+        assertQuery("把這個對話加進語音清單", Kind.LIST_ADD)
+        assertQuery("加到語音清單", Kind.LIST_ADD)
+        assertQuery("把剛剛那個加進語音清單", Kind.LIST_ADD)
+        assertQuery("這個加入語音清單", Kind.LIST_ADD)
+        assertQuery("幫我把剛剛查到的對話加進語音清單。", Kind.LIST_ADD)
+        assertQuery("加入語音清單", Kind.LIST_ADD)
+        // 有名稱
+        assertQuery("把語音總控加進語音清單", Kind.LIST_ADD, "語音總控")
+        assertQuery("語音總控的對話加入語音清單", Kind.LIST_ADD, "語音總控")
+        assertQuery("把海報工坊專案加到語音清單裡", Kind.LIST_ADD, "海報工坊")
+        assertQuery("語音清單加入利姆路", Kind.LIST_ADD, "利姆路")
+        assertEquals("/voice-list/add", q("把這個對話加進語音清單")!!.path)
+        assertEquals("/voice-list/add?q=%E8%AA%9E%E9%9F%B3%E7%B8%BD%E6%8E%A7", q("把語音總控加進語音清單")!!.path)
+        // 反例：沒講語音清單、或是別的清單
+        assertNull(q("把這個加進購物清單"))
+        assertNull(q("加到清單"))
+        assertNull(q("把這個對話加進去"))
+    }
+
+    @Test fun listRemove() {
+        assertQuery("把這個從語音清單移除", Kind.LIST_REMOVE)
+        assertQuery("從語音清單拿掉", Kind.LIST_REMOVE)
+        assertQuery("把剛剛那個從語音清單刪掉", Kind.LIST_REMOVE)
+        assertQuery("把語音總控從語音清單移除", Kind.LIST_REMOVE, "語音總控")
+        assertQuery("海報工坊移出語音清單", Kind.LIST_REMOVE, "海報工坊")
+        assertQuery("從語音清單移除利姆路", Kind.LIST_REMOVE, "利姆路")
+        assertQuery("從語音清單刪掉海報工坊的對話", Kind.LIST_REMOVE, "海報工坊")
+        assertEquals("/voice-list/remove", q("從語音清單拿掉")!!.path)
+        assertEquals("/voice-list/remove?q=%E5%88%A9%E5%A7%86%E8%B7%AF", q("從語音清單移除利姆路")!!.path)
+        assertNull(q("從購物清單移除牛奶"))
+        assertNull(q("把鬧鐘刪掉"))
+    }
+
+    @Test fun listShow() {
+        assertQuery("語音清單有哪些", Kind.LIST_SHOW)
+        assertQuery("唸一下語音清單", Kind.LIST_SHOW)
+        assertQuery("語音清單裡有什麼？", Kind.LIST_SHOW)
+        assertQuery("看語音清單", Kind.LIST_SHOW)
+        assertQuery("我的語音清單有哪些對話", Kind.LIST_SHOW)
+        assertQuery("查一下語音清單", Kind.LIST_SHOW)
+        assertEquals("/voice-list", q("語音清單有哪些")!!.path)
+        // 包含封存不適用語音清單，不送 include_archived
+        assertEquals("/voice-list", q("語音清單有哪些，包含封存")!!.path)
+        assertNull(q("購物清單有哪些"))
+        assertNull(q("待辦清單裡有什麼"))
+    }
+
+    @Test fun pickPhrases() {
+        val cases = mapOf(
+            "第一個" to 1, "第二個" to 2, "第三個" to 3, "第1個" to 1, "第 2 個" to 2,
+            "1號" to 1, "一號" to 1, "五號" to 5, "第一" to 1, "前者" to 1, "後者" to 2,
+            "就第一個" to 1, "選第二個" to 2, "第二個吧" to 2, "我選第三個。" to 3, "第一個對話" to 1,
+        )
+        for ((s, n) in cases) assertEquals("「$s」", n, SessionBridgeTrigger.pick(s))
+        for (s in listOf("第六個", "6號", "第十個", "第一名", "一號單進度", "第一個行程", "打開第一個", "確定", "好", "")) {
+            assertNull("「$s」不是選第幾個", SessionBridgeTrigger.pick(s))
+        }
+        // 平常（沒有待選）parse 絕不回 PICK
+        for (s in listOf("第一個", "第二個", "1號", "前者", "後者", "選第二個")) assertNull("「$s」沒有待選時不該命中", q(s))
+    }
+
+    @Test fun pickState() {
+        var now = 1_000_000L
+        val pick = SessionBridgePick { now }
+        // 沒有待選：「第一個」回 null
+        assertNull(pick.take("第一個"))
+        // 待選中：命中並清掉
+        pick.arm()
+        assertTrue(pick.active)
+        val r = pick.take("第二個")!!
+        assertEquals(Kind.PICK, r.kind)
+        assertEquals(2, r.n)
+        assertEquals("/sessions/pick?n=2", r.path)
+        assertFalse(pick.active)
+        assertNull("打完就清掉", pick.take("第一個"))
+        // 待選中說別的話：不命中、而且待選清掉
+        pick.arm()
+        assertNull(pick.take("明天有什麼行程"))
+        assertNull("說了別的話後待選已清掉", pick.take("第一個"))
+        // 過期（2 分鐘）後回 null
+        pick.arm()
+        now += SessionBridgePick.WINDOW_MS - 1
+        assertTrue(pick.active)
+        now += 1
+        assertFalse(pick.active)
+        assertNull("過期後不能再選", pick.take("第一個"))
+        // 1～5 以外不算
+        pick.arm()
+        assertNull(pick.take("第六個"))
+    }
+
+    @Test fun ambiguousResponse() {
+        val body = """{"ok":false,"error":"ambiguous","candidates":[{"n":1,"id":"a","title":"A","project":"p"},{"n":2,"id":"b","title":"B","project":"p"}],"speak":"你是說第一個「A」，還是第二個「B」？說第幾個就好。"}"""
+        val a = SessionBridgeClient.answerFor(200, body)
+        assertTrue(a.awaitingPick)
+        assertEquals("你是說第一個「A」，還是第二個「B」？說第幾個就好。", a.speech)
+        assertTrue(SessionBridgeClient.answerFor(200, """{"ok":false,"error":"bad_pick","speak":"只有 2 個可以選。"}""").awaitingPick)
+        assertFalse(SessionBridgeClient.answerFor(200, """{"ok":false,"error":"no_pending","speak":"現在沒有要選的。"}""").awaitingPick)
+        assertFalse(SessionBridgeClient.answerFor(200, """{"ok":true,"speak":"好了。"}""").awaitingPick)
+        assertFalse(SessionBridgeClient.answerFor(500, body).awaitingPick)
+        assertFalse(SessionBridgeClient.answerFor(200, "<html>").awaitingPick)
+        // ambiguous 卻沒有 speak：沒有問句可回答，不進待選
+        assertFalse(SessionBridgeClient.answerFor(200, """{"ok":false,"error":"ambiguous"}""").awaitingPick)
+    }
+
+    @Test fun clientPickFlow() = runBlocking {
+        val seen = mutableListOf<String>()
+        val logs = mutableListOf<String>()
+        var body = """{"ok":false,"error":"ambiguous","speak":"你是說第一個還是第二個？"}"""
+        val client = SessionBridgeClient({ "https://bridge.test" }, { url, _ -> seen += url; SessionBridgeClient.HttpResult(200, body) }, { logs += it })
+        val first = client.askForAnswer(q("語音總控現在做到哪")!!)
+        assertTrue(first.awaitingPick)
+        body = """{"ok":true,"speak":"語音總控最新回應：好了。"}"""
+        val second = client.askForAnswer(SessionBridgeTrigger.Query(Kind.PICK, n = 1))
+        assertFalse(second.awaitingPick)
+        assertEquals("https://bridge.test/sessions/pick?n=1", seen.last())
+        client.ask(q("把這個對話加進語音清單")!!)
+        assertEquals("https://bridge.test/voice-list/add", seen.last())
+        client.ask(q("從語音清單移除利姆路")!!)
+        assertEquals("https://bridge.test/voice-list/remove?q=%E5%88%A9%E5%A7%86%E8%B7%AF", seen.last())
+        // 紀錄只有種類，沒有內容
+        assertTrue(logs[1].startsWith("PICK HTTP 200 "))
+        assertTrue(logs[2].startsWith("LIST_ADD HTTP 200 "))
+        assertFalse(logs.any { it.contains("利姆路") || it.contains("語音總控") })
+    }
+
+    /** 新句型不能吃掉既有指令（PICK 在沒有待選時本來就不判斷） */
+    @Test fun newPhrasesDoNotStealExistingCommands() {
+        val others = listOf(
+            "明天有什麼行程",
+            "早上七點半叫我",
+            "派工，把語音清單功能加進語音總控",
+            "專案規劃，我想做一個語音清單管理工具",
+            "查一下天氣",
+            "媒體音量調到三十",
+            "打開手電筒",
+            "我的派工單有哪些",
+            "把明天的考績會改到三點",
+            "購物清單加入牛奶",
+            "第一個",
+            "後者",
+        )
+        for (s in others) assertNull("「$s」不該被語音總機接走，結果 ${q(s)}", q(s))
+        // 反過來：新句型不會被既有本機規則搶走
+        val today = LocalDate.of(2026, 12, 13)
+        for (s in listOf("把這個對話加進語音清單", "從語音清單移除利姆路", "語音清單有哪些", "唸一下語音清單", "加到語音清單")) {
+            assertNull("FastPath 搶走「$s」", FastPath.match(s))
+            assertNull("方格句型搶走「$s」", GridPhrase.match(s))
+            assertNull("行事曆搶走「$s」", CalendarTrigger.parse(s, today))
+            assertNull("派工搶走「$s」", DispatchTrigger.parse(s))
+            assertNull("查單搶走「$s」", DispatchTrigger.statusQuery(s))
+            assertFalse("派工清單搶走「$s」", DispatchTrigger.listQuery(s))
+            assertNull("指令模式開關搶走「$s」", CommandRules.modeSwitchCommand(s))
+            assertNull("導航搶走「$s」", Places.goTo(s))
+        }
     }
 }

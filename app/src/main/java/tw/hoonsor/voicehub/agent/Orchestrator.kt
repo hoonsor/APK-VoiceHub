@@ -62,6 +62,8 @@ class Orchestrator(
     private var calPending: CalendarVoice.Op? = null
     private val calendarVoice = CalendarVoice(context, settings)
     private val bridge = tw.hoonsor.voicehub.bridge.SessionBridgeClient({ settings.bridgeBaseUrl }, onLog = { tw.hoonsor.log.HLog.i("總機", it) })
+    /** 語音總機反問「第一個還是第二個？」後的 2 分鐘待選 */
+    private val bridgePick = tw.hoonsor.voicehub.bridge.SessionBridgePick()
     /** 只說了「派工」或「專案規劃」沒講內容，下一句話就是內容；記住是哪一種 */
     private var awaitingDispatch: DispatchTrigger.Request? = null
     private val history = ArrayDeque<ChatMessage>()
@@ -72,10 +74,15 @@ class Orchestrator(
         pending = null
         calPending = null
         awaitingDispatch = null
+        bridgePick.clear()
         history.clear()
     }
 
     suspend fun handle(utterance: String, onEvent: (Event) -> Unit): Reply {
+        // 語音總機剛反問「第一個還是第二個？」：2 分鐘內說「第一個」就回答它；說別的話待選就清掉、照常處理
+        bridgePick.take(utterance)?.let { q ->
+            if (customCall(utterance) == null) return askBridge(utterance, q, onEvent)
+        }
         calPending?.let { op ->
             calPending = null
             when {
@@ -125,9 +132,7 @@ class Orchestrator(
         // 語音總機（電腦 A 的 Claude 對話狀況）：本機判斷句型、不經 AI。回覆可能含公務內容 → 只用內建 TTS、不進對話紀錄（D3）
         // 要排在派工觸發詞之前：「利姆路專案做到哪」開頭是「利姆路」。自訂語音指令完全符合時讓給自訂指令
         if (customCall(utterance) == null) tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.parse(utterance)?.let { q ->
-            onEvent(Event.PhaseChanged(Phase.EXECUTING))
-            val text = bridge.ask(q)
-            return remember(utterance, Reply(text, private = true, localOnly = true))
+            return askBridge(utterance, q, onEvent)
         }
         DispatchTrigger.parse(utterance)?.let { req ->
             if (req.text.isEmpty()) {
@@ -439,6 +444,17 @@ class Orchestrator(
         registry.resolve(call.target, call.action)?.action(call.action)?.title ?: call.action
 
     private fun isQuestion(text: String) = text.trimEnd().let { it.endsWith("？") || it.endsWith("?") || it.endsWith("嗎") }
+
+    /**
+     * 打語音總機並唸回覆。回覆可能含公務內容：一律 private＋localOnly（只用內建 TTS、不進對話紀錄、不寫 Log 內容）。
+     * 伺服器反問第幾個時記住待選 2 分鐘，並自動再聽。
+     */
+    private suspend fun askBridge(utterance: String, q: tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Query, onEvent: (Event) -> Unit): Reply {
+        onEvent(Event.PhaseChanged(Phase.EXECUTING))
+        val a = bridge.askForAnswer(q)
+        if (a.awaitingPick) bridgePick.arm() else bridgePick.clear()
+        return remember(utterance, Reply(a.speech, expectsAnswer = a.awaitingPick, private = true, localOnly = true))
+    }
 
     /** 記住最近幾輪對話（「再加五分鐘」這種接續指令需要上下文） */
     private fun remember(utterance: String, reply: Reply): Reply {

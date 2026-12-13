@@ -20,27 +20,43 @@ import java.net.URLEncoder
  */
 object SessionBridgeTrigger {
 
-    enum class Kind { SEARCH, LATEST, STATS, TOP }
+    /**
+     * LIST_SHOW／LIST_ADD／LIST_REMOVE：語音清單（查看、加入、移除）。
+     * PICK：回答「你是說第一個還是第二個？」，只有 [SessionBridgePick] 在待選期間才會判斷（[pick]），[parse] 不會回 PICK。
+     */
+    enum class Kind { SEARCH, LATEST, STATS, TOP, LIST_SHOW, LIST_ADD, LIST_REMOVE, PICK }
 
-    /** [keyword] 只有 SEARCH／LATEST 有；[includeArchived] 是句子裡有「包含封存」 */
-    data class Query(val kind: Kind, val keyword: String? = null, val includeArchived: Boolean = false) {
+    /**
+     * [keyword] SEARCH／LATEST 一定有；LIST_ADD／LIST_REMOVE 沒有時＝「剛剛查到的那個對話」。
+     * [includeArchived] 是句子裡有「包含封存」；[n] 只有 PICK 有（1～5）。
+     */
+    data class Query(val kind: Kind, val keyword: String? = null, val includeArchived: Boolean = false, val n: Int? = null) {
         /** 要打的路徑（含查詢字串） */
         val path: String
             get() {
                 val params = mutableListOf<String>()
                 keyword?.let { params += "q=" + enc(it) }
-                // /sessions/top 的契約沒有 include_archived，不送
-                if (includeArchived && kind != Kind.TOP) params += "include_archived=true"
+                n?.let { params += "n=$it" }
+                // 只有 /sessions、/sessions/latest、/stats 的契約有 include_archived
+                if (includeArchived && kind in ARCHIVABLE) params += "include_archived=true"
                 val base = when (kind) {
                     Kind.SEARCH -> "/sessions"
                     Kind.LATEST -> "/sessions/latest"
                     Kind.STATS -> "/stats"
                     Kind.TOP -> "/sessions/top"
+                    Kind.LIST_SHOW -> "/voice-list"
+                    Kind.LIST_ADD -> "/voice-list/add"
+                    Kind.LIST_REMOVE -> "/voice-list/remove"
+                    Kind.PICK -> "/sessions/pick"
                 }
                 return if (params.isEmpty()) base else base + "?" + params.joinToString("&")
             }
 
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+        private companion object {
+            val ARCHIVABLE = setOf(Kind.SEARCH, Kind.LATEST, Kind.STATS)
+        }
     }
 
     /** 去掉空白與標點（語音轉文字常會亂加）；英文轉小寫 */
@@ -103,6 +119,35 @@ object SessionBridgeTrigger {
     /** 清掉後就沒東西的字（「現在有幾個對話」這種不能當關鍵字「現在」） */
     private val emptyWords = Regex("^(?:現在|目前|總共|一共|全部|我|你|最近|這個|那個|有|的|對話|專案|它|他|這|那)+$")
 
+    // ---- 語音清單（/voice-list） ----
+    private const val LIST = "(?:我的)?語音清單(?:裡面|裡|中|內)?"
+    private const val ADD_VERB = "(?:加進去|加進|加入|加到|放進|放到|新增到|新增進|加)"
+    private const val REMOVE_VERB = "(?:移除|移掉|拿掉|拿走|刪掉|刪除|去掉|移出去|移出|拿出去|拿出)"
+    private val listShow = Regex(
+        // 「語音清單有哪些」「唸一下語音清單」「語音清單裡有什麼」「看語音清單」「語音清單」
+        "^(?:唸|念|讀|看|查|列出|播)?(?:一下)?(?:現在|目前)?${LIST}(?:現在|目前)?(?:有)?(?:哪些|什麼|啥|幾個|的內容|內容|是什麼)?(?:對話)?$",
+    )
+    private val listAdd = listOf(
+        // 「把〈X〉加進語音清單」「〈X〉加入語音清單」「加到語音清單」
+        Regex("^(?:把|將)?(.*?)$ADD_VERB$LIST(?:去|裡去)?$"),
+        // 「語音清單加入〈X〉」
+        Regex("^(?:在)?${LIST}(?:加入|加上|新增)(.*)$"),
+    )
+    private val listRemove = listOf(
+        // 「把〈X〉從語音清單移除」「〈X〉從語音清單拿掉」
+        Regex("^(?:把|將)?(.*?)從$LIST$REMOVE_VERB$"),
+        // 「〈X〉移出語音清單」
+        Regex("^(?:把|將)?(.*?)(?:移出|移除出|拿出|移除)$LIST$"),
+        // 「從語音清單移除〈X〉」
+        Regex("^從$LIST$REMOVE_VERB(.*)$"),
+    )
+    /** 指「剛剛查到的那個對話」的說法（含空白）：不帶 q，由電腦端用上一次查到的對話 */
+    private val deictic = Regex("^(?:剛剛|剛才|方才|現在|上一個|最後)?(?:查到|找到|說|講|問)?(?:的)?(?:這個|那個|這一個|那一個|這|那|它|個)?(?:對話)?$")
+
+    // ---- 待選時回答第幾個（/sessions/pick） ----
+    private val pickPrefix = Regex("^(?:那就|就是|就|我選|選|我要|要|是)")
+    private val pickBody = Regex("^(?:第([一二三四五1-5])(?:個|項|筆)?|([一二三四五1-5])號|(前者)|(後者))(?:那個|那一個|的)?(?:對話)?$")
+
     fun normalize(s: String): String = s.lowercase().replace(punct, "")
 
     /**
@@ -124,6 +169,8 @@ object SessionBridgeTrigger {
         val dispatch = DispatchTrigger.parse(t)
         if (dispatch != null && (dispatch.planning || !t.startsWith("利姆路") || t.startsWith("利姆路說"))) return null
 
+        listQuery(t)?.let { return it }
+
         val bare = t.replace(lookPrefix, "")
         if (top.matches(bare)) return Query(Kind.TOP, null, archivedFlag)
         if (stats.any { it.matches(bare) }) return Query(Kind.STATS, null, archivedFlag)
@@ -136,6 +183,48 @@ object SessionBridgeTrigger {
             keyword(m.groupValues[1], strict = false)?.let { return Query(Kind.SEARCH, it, archivedFlag) }
         }
         return null
+    }
+
+    /** 語音清單的查看／加入／移除；不是回 null。[t] 已經 normalize、去客套詞 */
+    private fun listQuery(t: String): Query? {
+        if (!t.contains("語音清單")) return null
+        if (listShow.matches(t)) return Query(Kind.LIST_SHOW)
+        for (r in listRemove) {
+            val m = r.find(t) ?: continue
+            return listTarget(Kind.LIST_REMOVE, m.groupValues[1])
+        }
+        for (r in listAdd) {
+            val m = r.find(t) ?: continue
+            return listTarget(Kind.LIST_ADD, m.groupValues[1])
+        }
+        return null
+    }
+
+    /** 〈X〉是「這個／剛剛那個／這個對話」或空白 → 不帶 q；否則清成關鍵字，清不出來（亂講）就不算 */
+    private fun listTarget(kind: Kind, raw: String): Query? {
+        if (deictic.matches(raw)) return Query(kind)
+        return keyword(raw, strict = false)?.let { Query(kind, it) }
+    }
+
+    /**
+     * 「第一個」「選第二個」「2 號」「前者」「後者」→ 1～5；不是回 null。
+     * **只能在待選期間呼叫**（[SessionBridgePick.take]），平常這些話要留給其他指令。
+     */
+    fun pick(utterance: String): Int? {
+        val t = normalize(utterance.trim()).replace(polite, "").replace(tail, "").replace(pickPrefix, "")
+        val m = pickBody.matchEntire(t) ?: return null
+        val (num, num2, first, second) = m.destructured
+        if (first.isNotEmpty()) return 1
+        if (second.isNotEmpty()) return 2
+        val d = num.ifEmpty { num2 }
+        return when (d) {
+            "一", "1" -> 1
+            "二", "2" -> 2
+            "三", "3" -> 3
+            "四", "4" -> 4
+            "五", "5" -> 5
+            else -> null
+        }
     }
 
     /**
@@ -171,24 +260,29 @@ class SessionBridgeClient(
 ) {
     class HttpResult(val code: Int, val body: String)
 
-    suspend fun ask(q: SessionBridgeTrigger.Query): String = request(q.path, q.kind.name)
+    /** [speech] 要唸的話；[awaitingPick] 伺服器回 error=ambiguous，正在反問「第一個還是第二個」 */
+    data class Answer(val speech: String, val awaitingPick: Boolean = false)
+
+    suspend fun ask(q: SessionBridgeTrigger.Query): String = request(q.path, q.kind.name).speech
+
+    /** 跟 [ask] 一樣，但會告訴你是不是在等倬選第幾個 */
+    suspend fun askForAnswer(q: SessionBridgeTrigger.Query): Answer = request(q.path, q.kind.name)
 
     /** 設定頁「測試連線」用：GET /health */
-    suspend fun health(): String = request("/health", "HEALTH")
+    suspend fun health(): String = request("/health", "HEALTH").speech
 
-    private suspend fun request(path: String, label: String): String = withContext(Dispatchers.IO) {
+    private suspend fun request(path: String, label: String): Answer = withContext(Dispatchers.IO) {
         val start = System.currentTimeMillis()
-        val speech = try {
+        try {
             val r = transport(baseUrl().trim().trimEnd('/') + path, TIMEOUT_MS)
             onLog?.invoke("$label HTTP ${r.code} ${System.currentTimeMillis() - start}ms")
-            speechFor(r.code, r.body)
+            answerFor(r.code, r.body)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             onLog?.invoke("$label 連線失敗 ${e.javaClass.simpleName} ${System.currentTimeMillis() - start}ms")
-            speechForError(e)
+            Answer(speechForError(e))
         }
-        speech
     }
 
     companion object {
@@ -209,6 +303,16 @@ class SessionBridgeClient(
                 .replace(Regex("\\s+"), " ").trim()
             if (speak.isEmpty()) return EMPTY_SPEECH
             return if (speak.length > MAX_SPEECH) speak.take(MAX_SPEECH) + "……" else speak
+        }
+
+        /** HTTP 回應 → 要唸的話＋是不是在反問第幾個（純邏輯，單元測試用） */
+        fun answerFor(code: Int, body: String): Answer {
+            val speech = speechFor(code, body)
+            if (code !in 200..299) return Answer(speech)
+            val json = runCatching { JSONObject(body) }.getOrNull() ?: return Answer(speech)
+            // bad_pick：說了不存在的號碼，電腦端還記著候選，手機也繼續等「第幾個」
+            val ambiguous = json.optString("error", "") in setOf("ambiguous", "bad_pick") && speech != EMPTY_SPEECH
+            return Answer(speech, awaitingPick = ambiguous)
         }
 
         /** 連線例外 → 要唸的話：連不上、逾時、找不到主機一律當電腦 A 沒回應 */
@@ -235,5 +339,40 @@ class SessionBridgeClient(
                 conn.disconnect()
             }
         }
+    }
+}
+
+/**
+ * 語音總機反問「你是說第一個還是第二個？」後的待選狀態：2 分鐘內說「第一個」才打 /sessions/pick。
+ * 電腦端也只記住候選 2 分鐘，兩邊一致。[clock] 可注入（單元測試用）。
+ */
+class SessionBridgePick(private val clock: () -> Long = System::currentTimeMillis) {
+    private var until = 0L
+
+    val active: Boolean get() = until > 0 && clock() < until
+
+    /** 伺服器回 ambiguous 時呼叫 */
+    fun arm() {
+        until = clock() + WINDOW_MS
+    }
+
+    fun clear() {
+        until = 0L
+    }
+
+    /**
+     * 每一句話都先問這裡：待選期間說「第一個」→ 回 PICK 查詢；不管有沒有命中，待選都清掉
+     * （說了別的話＝放棄選擇，照常處理）。沒有待選或已過期一律回 null。
+     */
+    fun take(utterance: String): SessionBridgeTrigger.Query? {
+        val wasActive = active
+        clear()
+        if (!wasActive) return null
+        val n = SessionBridgeTrigger.pick(utterance) ?: return null
+        return SessionBridgeTrigger.Query(SessionBridgeTrigger.Kind.PICK, n = n)
+    }
+
+    companion object {
+        const val WINDOW_MS = 120_000L
     }
 }

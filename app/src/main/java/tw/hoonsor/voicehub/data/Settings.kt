@@ -184,6 +184,11 @@ class Settings(context: Context) {
         get() = p.getInt("briefMinute", 21 * 60)
         set(v) = p.edit().putInt("briefMinute", v.coerceIn(0, 24 * 60 - 1)).apply()
     /** 從哪天開始唸：0＝今天、1＝明天（預設明天，與 v0.12.0 以前相同） */
+    /** 星期六、日的播報時間（分鐘）；-1＝跟平日一樣（倬 2026-12-13：週末會晚起） */
+    var briefWeekendMinute: Int
+        get() = p.getInt("briefWeekendMinute", -1)
+        set(v) = p.edit().putInt("briefWeekendMinute", if (v < 0) -1 else v.coerceIn(0, 24 * 60 - 1)).apply()
+
     var briefStart: Int
         get() = p.getInt("briefStart", 1).coerceIn(0, 1)
         set(v) = p.edit().putInt("briefStart", v.coerceIn(0, 1)).apply()

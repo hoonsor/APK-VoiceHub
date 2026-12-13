@@ -62,6 +62,7 @@ fun DailyBriefCard() {
 
     var on by remember { mutableStateOf(s.briefEnabled) }
     var minute by remember { mutableIntStateOf(s.briefMinute) }
+    var weekendMinute by remember { mutableIntStateOf(s.briefWeekendMinute) }
     var start by remember { mutableIntStateOf(s.briefStart) }
     var days by remember { mutableIntStateOf(s.briefDays) }
     var weekend by remember { mutableStateOf(s.briefWeekend) }
@@ -86,13 +87,30 @@ fun DailyBriefCard() {
             resync()
         }
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("提醒時間", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(if (weekendMinute >= 0) "平日（一～五）" else "提醒時間", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             OutlineButton("%02d:%02d".format(minute / 60, minute % 60)) {
                 TimePickerDialog(ctx, { _, h, m ->
                     minute = h * 60 + m
                     s.briefMinute = minute
                     resync()
                 }, minute / 60, minute % 60, true).show()
+            }
+        }
+        ToggleRow("星期六、日另外設時間", "週末會晚起：星期六、日照這裡的時間唸，平日不受影響", weekendMinute >= 0) { on ->
+            weekendMinute = if (on) (minute + 120).coerceAtMost(24 * 60 - 1).let { if (minute >= 12 * 60) minute else it } else -1
+            s.briefWeekendMinute = weekendMinute
+            resync()
+        }
+        if (weekendMinute >= 0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("星期六、日", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                OutlineButton("%02d:%02d".format(weekendMinute / 60, weekendMinute % 60)) {
+                    TimePickerDialog(ctx, { _, h, m ->
+                        weekendMinute = h * 60 + m
+                        s.briefWeekendMinute = weekendMinute
+                        resync()
+                    }, weekendMinute / 60, weekendMinute % 60, true).show()
+                }
             }
         }
         Text("從哪天開始唸", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))

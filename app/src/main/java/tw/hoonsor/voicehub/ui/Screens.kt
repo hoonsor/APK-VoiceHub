@@ -629,7 +629,7 @@ fun SettingsScreen() {
         }
 
         SectionTitle("每天與維護")
-        FoldSection("settings", "brief", "每日行程提醒", if (s.briefEnabled) "每天 %02d:%02d 唸".format(s.briefMinute / 60, s.briefMinute % 60) else "關閉") { DailyBriefCard() }
+        FoldSection("settings", "brief", "每日行程提醒", if (!s.briefEnabled) "關閉" else if (s.briefWeekendMinute >= 0) "平日 %02d:%02d、週末 %02d:%02d 唸".format(s.briefMinute / 60, s.briefMinute % 60, s.briefWeekendMinute / 60, s.briefWeekendMinute % 60) else "每天 %02d:%02d 唸".format(s.briefMinute / 60, s.briefMinute % 60)) { DailyBriefCard() }
 
         val ctx = LocalContext.current
         FoldSection("settings", "backup", "自動備份", if (tw.hoonsor.backup.AutoBackup.isEnabled(ctx)) "每天自動備份" else "關閉") { AutoBackupCard() }

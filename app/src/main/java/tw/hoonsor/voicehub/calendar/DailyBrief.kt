@@ -54,6 +54,24 @@ object DailyBrief {
     /** 定時觸發要不要唸：同一個鍵唸過就不唸（純邏輯，有測試） */
     fun shouldFire(lastKey: String?, now: LocalDateTime, minuteOfDay: Int): Boolean = lastKey != fireKey(now, minuteOfDay)
 
+    fun isWeekend(d: LocalDate) = d.dayOfWeek == DayOfWeek.SATURDAY || d.dayOfWeek == DayOfWeek.SUNDAY
+
+    /** 這一天的播報時間：星期六、日有另外設（[weekendMinute] ≥ 0）就用週末的（純邏輯，有測試） */
+    fun minuteOn(date: LocalDate, weekdayMinute: Int, weekendMinute: Int): Int =
+        if (weekendMinute >= 0 && isWeekend(date)) weekendMinute else weekdayMinute
+
+    /** 設定裡這一天的播報時間 */
+    fun minuteOn(date: LocalDate): Int = Graph.settings.let { minuteOn(date, it.briefMinute, it.briefWeekendMinute) }
+
+    /** 下一次要唸的時間，平日、週末時間可以不同（純邏輯，有測試） */
+    fun nextFire(now: LocalDateTime, weekdayMinute: Int, weekendMinute: Int): LocalDateTime {
+        val d = now.toLocalDate()
+        val today = d.atStartOfDay().plusMinutes(minuteOn(d, weekdayMinute, weekendMinute).toLong())
+        if (today.isAfter(now)) return today
+        val t = d.plusDays(1)
+        return t.atStartOfDay().plusMinutes(minuteOn(t, weekdayMinute, weekendMinute).toLong())
+    }
+
     /** 下一次要唸的時間（純邏輯，有測試） */
     fun nextFire(now: LocalDateTime, minuteOfDay: Int): LocalDateTime {
         val today = now.toLocalDate().atStartOfDay().plusMinutes(minuteOfDay.toLong())
@@ -127,7 +145,7 @@ object DailyBrief {
         val s = Graph.settings
         if (!s.briefEnabled) return null
         val now = LocalDateTime.now()
-        val at = nextFire(if (justFired) now.plusMinutes(REFIRE_GUARD_MIN) else now, s.briefMinute)
+        val at = nextFire(if (justFired) now.plusMinutes(REFIRE_GUARD_MIN) else now, s.briefMinute, s.briefWeekendMinute)
         val ms = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         runCatching {
             if (am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi)
@@ -201,13 +219,14 @@ object DailyBrief {
         val s = Graph.settings
         if (!s.briefEnabled) return
         val now = LocalDateTime.now()
-        if (!missedToday(now, s.briefMinute, s.briefLastKey, s.briefWeekend, s.briefStart, s.briefDays)) return
-        val key = fireKey(now, s.briefMinute)
+        val minute = minuteOn(now.toLocalDate())
+        if (!missedToday(now, minute, s.briefLastKey, s.briefWeekend, s.briefStart, s.briefDays)) return
+        val key = fireKey(now, minute)
         if (s.briefMissedKey == key) return
         s.briefMissedKey = key
         val last = exits(ctx, 1).firstOrNull()
         val who = last?.takeIf { it.reason == ApplicationExitInfo.REASON_USER_REQUESTED }?.let { e -> killerOf(e.description)?.let { "$it 在 ${hhmm(e.timeMs)} 把語音總控強制關閉，排好的播報跟著被清掉。" } }
-        val time = "%02d:%02d".format(s.briefMinute / 60, s.briefMinute % 60)
+        val time = "%02d:%02d".format(minute / 60, minute % 60)
         log("$time 的定時播報沒有觸發${who?.let { "（$it）" } ?: ""}，發通知讓你補唸")
         ensureChannels(ctx)
         val open = PendingIntent.getActivity(
@@ -263,8 +282,9 @@ class DailyBriefReceiver : BroadcastReceiver() {
                 // 精準鬧鐘觸發時系統允許從背景啟動前台服務
                 val s = Graph.settings
                 val now = LocalDateTime.now()
-                if (DailyBrief.shouldFire(s.briefLastKey, now, s.briefMinute)) {
-                    s.briefLastKey = DailyBrief.fireKey(now, s.briefMinute)
+                val minute = DailyBrief.minuteOn(now.toLocalDate())
+                if (DailyBrief.shouldFire(s.briefLastKey, now, minute)) {
+                    s.briefLastKey = DailyBrief.fireKey(now, minute)
                     DailyBrief.cancelMissed(context)
                     DailyBrief.log("定時觸發，開始準備")
                     runCatching { context.startForegroundService(Intent(context, DailyBriefService::class.java)) }

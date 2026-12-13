@@ -201,4 +201,21 @@ class CalendarBriefTest {
         val kills = DailyBrief.batteryKills(list, now)
         assertEquals(listOf(now - 2 * 3_600_000L, now - day), kills.map { it.timeMs })
     }
+
+    @Test fun weekendTimeIsSeparate() {
+        val seven = 7 * 60; val nine = 9 * 60
+        val fri = LocalDate.of(2026, 12, 11)  // 星期五
+        assertEquals(seven, DailyBrief.minuteOn(fri, seven, nine))
+        assertEquals(nine, DailyBrief.minuteOn(fri.plusDays(1), seven, nine))
+        assertEquals(nine, DailyBrief.minuteOn(fri.plusDays(2), seven, nine))
+        assertEquals(seven, DailyBrief.minuteOn(fri.plusDays(1), seven, -1))  // 沒另外設：跟平日一樣
+        // 星期五 8:00 過了 7:00 → 下一次是星期六 9:00
+        assertEquals(LocalDateTime.of(2026, 12, 12, 9, 0), DailyBrief.nextFire(fri.atTime(8, 0), seven, nine))
+        // 星期六 8:00，週末 9:00 還沒到 → 今天 9:00
+        assertEquals(LocalDateTime.of(2026, 12, 12, 9, 0), DailyBrief.nextFire(fri.plusDays(1).atTime(8, 0), seven, nine))
+        // 星期日 10:00 → 星期一 7:00
+        assertEquals(LocalDateTime.of(2026, 12, 14, 7, 0), DailyBrief.nextFire(fri.plusDays(2).atTime(10, 0), seven, nine))
+        // 週末比平日早也照算：星期五 6:00、週末 5:00、平日 7:00 → 星期五 7:00
+        assertEquals(LocalDateTime.of(2026, 12, 11, 7, 0), DailyBrief.nextFire(fri.atTime(6, 0), seven, 5 * 60))
+    }
 }

@@ -249,16 +249,40 @@ object SessionBridgeTrigger {
 }
 
 /**
- * 語音總機的 HTTP 用戶端。逾時 8 秒；所有回應只取 speak。
- * [transport] 可換成假的（單元測試用），預設用 HttpURLConnection。
+ * 語音總機的 HTTP 用戶端。查詢逾時 8 秒、開新專案逾時 45 秒；所有回應只取 speak（開專案另取 url）。
+ * [transport]（GET）與 [post]（POST）可換成假的（單元測試用），預設用 HttpURLConnection。
  */
 class SessionBridgeClient(
     private val baseUrl: () -> String,
     private val transport: (url: String, timeoutMs: Int) -> HttpResult = ::httpGet,
     /** 只會收到「查詢種類／HTTP 狀態／耗時」這類不含內容的文字，可以接 HLog */
     private val onLog: ((String) -> Unit)? = null,
+    private val post: (url: String, jsonBody: String, timeoutMs: Int) -> HttpResult = ::httpPost,
 ) {
     class HttpResult(val code: Int, val body: String)
+
+    /**
+     * 「專案規劃」請電腦 A 開新專案的結果。
+     * [speech] 要唸的話；[url] 成功時的 Claude 對話網址（沒有＝null）；
+     * [reachable] 連得到電腦 A 並拿到 2xx 或 403＝true，連線失敗、逾時、其他 HTTP 狀態＝false（要退回派工收件匣）。
+     */
+    data class OpenResult(
+        val speech: String,
+        val url: String?,
+        val reachable: Boolean,
+        val ok: Boolean = false,
+        val error: String? = null,
+    )
+
+    /** 專案規劃拿到 [OpenResult] 後要怎麼做（純邏輯，單元測試用） */
+    enum class OpenRoute {
+        /** 唸 speak，並打開 Claude 對話網址 */
+        OPEN_URL,
+        /** 只唸電腦端的 speak（例如 CLI 登出、太多專案）；不改送收件匣，因為收件匣一樣會失敗 */
+        SPEAK,
+        /** 連不到電腦 A：退回原本流程，送派工收件匣（決定 D5） */
+        FALLBACK_INBOX,
+    }
 
     /** [speech] 要唸的話；[awaitingPick] 伺服器回 error=ambiguous，正在反問「第一個還是第二個」 */
     data class Answer(val speech: String, val awaitingPick: Boolean = false)
@@ -270,6 +294,26 @@ class SessionBridgeClient(
 
     /** 設定頁「測試連線」用：GET /health */
     suspend fun health(): String = request("/health", "HEALTH").speech
+
+    /**
+     * 專案規劃：POST /projects/open {"idea": 想法原文}。電腦 A 要建資料夾、啟動 Claude，最多約 40 秒才回，逾時設 45 秒。
+     * 想法原文與回應都可能含個人或公務內容：紀錄只寫 HTTP 狀態與耗時。
+     */
+    suspend fun openProject(idea: String): OpenResult = withContext(Dispatchers.IO) {
+        val start = System.currentTimeMillis()
+        try {
+            val r = post(baseUrl().trim().trimEnd('/') + "/projects/open", openBody(idea), OPEN_TIMEOUT_MS)
+            onLog?.invoke("OPEN HTTP ${r.code} ${System.currentTimeMillis() - start}ms")
+            openResultFor(r.code, r.body)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onLog?.invoke("OPEN 連線失敗 ${e.javaClass.simpleName} ${System.currentTimeMillis() - start}ms")
+            // 請求已經送到電腦 A、只是等太久：電腦可能還在開，退回收件匣會變成同一個想法開兩個專案
+            if (e is SentNoReply) OpenResult(OPEN_PENDING_SPEECH, null, reachable = true, error = "no_reply")
+            else OpenResult(speechForError(e), null, reachable = false)
+        }
+    }
 
     private suspend fun request(path: String, label: String): Answer = withContext(Dispatchers.IO) {
         val start = System.currentTimeMillis()
@@ -285,8 +329,18 @@ class SessionBridgeClient(
         }
     }
 
+    /** POST 已經送到電腦 A，等回應時逾時（跟連不上不同：電腦可能已經在處理） */
+    class SentNoReply(cause: Throwable) : java.io.IOException("sent, no reply", cause)
+
     companion object {
         const val TIMEOUT_MS = 8_000
+        /** 開新專案：電腦端暖機後約 10 秒、剛重開時可能 40 秒以上才回應（連線本身仍是 [TIMEOUT_MS]） */
+        const val OPEN_TIMEOUT_MS = 60_000
+        /** 已送出但等不到回應：不退回收件匣（避免開兩個），請倬稍後用語音查 */
+        const val OPEN_PENDING_SPEECH = "電腦 A 收到了，但還沒回覆。可能還在開，等一下說「語音清單有哪些」看看有沒有新專案。"
+        const val OPEN_DONE_SPEECH = "已開好新專案。"
+        /** 連不到電腦 A、改送派工收件匣時先唸這句，再接收件匣的結果 */
+        const val OPEN_FALLBACK_SPEECH = "電腦 A 沒有回應，已改送派工收件匣，電腦開機後會處理。"
         const val OFFLINE_SPEECH = "電腦 A 沒有回應，可能關機或睡眠中。"
         const val FORBIDDEN_SPEECH = "語音總機拒絕連線，請確認手機的 Tailscale 帳號。"
         const val EMPTY_SPEECH = "語音總機沒有回覆內容。"
@@ -315,6 +369,33 @@ class SessionBridgeClient(
             return Answer(speech, awaitingPick = ambiguous)
         }
 
+        /** POST /projects/open 的 body（用 JSONObject 編，中文與引號都安全） */
+        fun openBody(idea: String): String = JSONObject().put("idea", idea).toString()
+
+        /** POST /projects/open 的 HTTP 回應 → [OpenResult]（純邏輯，單元測試用） */
+        fun openResultFor(code: Int, body: String): OpenResult {
+            if (code == 403) return OpenResult(FORBIDDEN_SPEECH, null, reachable = true, error = "forbidden")
+            // 404（電腦端還沒有這個 API）：電腦 A 沒處理，退回收件匣。
+            // 5xx：電腦端可能做到一半（資料夾已建）才出錯，不退回收件匣，免得開兩個
+            if (code == 404) return OpenResult("語音總機回應異常（HTTP $code）。", null, reachable = false, error = "http_$code")
+            if (code !in 200..299) return OpenResult("語音總機開專案時出錯（HTTP $code），請在電腦上確認。", null, reachable = true, error = "http_$code")
+            val json = runCatching { JSONObject(body) }.getOrNull()
+                ?: return OpenResult("語音總機的回應看不懂。", null, reachable = true, error = "bad_response")
+            val ok = json.optBoolean("ok", false)
+            val url = json.optString("url", "").takeIf { !json.isNull("url") && it.isNotBlank() }?.trim()
+            val error = json.optString("error", "").takeIf { !json.isNull("error") && it.isNotBlank() }
+            var speech = speechFor(code, body)
+            if (speech == EMPTY_SPEECH && ok) speech = OPEN_DONE_SPEECH
+            return OpenResult(speech, if (ok) url else null, reachable = true, ok = ok, error = error)
+        }
+
+        /** 專案規劃的路由：成功有網址就打開；連得到但失敗只唸；連不到才退回收件匣 */
+        fun routeFor(r: OpenResult): OpenRoute = when {
+            !r.reachable -> OpenRoute.FALLBACK_INBOX
+            r.ok && r.url != null -> OpenRoute.OPEN_URL
+            else -> OpenRoute.SPEAK
+        }
+
         /** 連線例外 → 要唸的話：連不上、逾時、找不到主機一律當電腦 A 沒回應 */
         fun speechForError(e: Throwable): String = when (e) {
             is java.net.MalformedURLException -> BAD_URL_SPEECH
@@ -332,6 +413,31 @@ class SessionBridgeClient(
             }
             try {
                 val code = conn.responseCode
+                val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                return HttpResult(code, text)
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+        private fun httpPost(url: String, jsonBody: String, timeoutMs: Int): HttpResult {
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = TIMEOUT_MS      // 連不上很快就知道（電腦關機），才能退回收件匣
+                readTimeout = timeoutMs
+                useCaches = false
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                conn.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
+                val code = try {
+                    conn.responseCode
+                } catch (e: java.net.SocketTimeoutException) {
+                    throw SentNoReply(e)          // 請求已送出，等回應逾時
+                }
                 val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
                     ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
                 return HttpResult(code, text)

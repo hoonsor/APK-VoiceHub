@@ -382,4 +382,121 @@ class SessionBridgeTest {
             assertNull("導航搶走「$s」", Places.goTo(s))
         }
     }
+
+    // ======== v0.38.0：專案規劃直接請電腦 A 開新專案（POST /projects/open） ========
+
+    private val openOk = """{"ok":true,"project":"109-喝水提醒","path":"D:\\01-Project\\109-喝水提醒","url":"https://claude.ai/code/session_xxx","speak":"已開好 109 號喝水提醒，Claude 正在整理你的想法，我在 Claude App 打開它。"}"""
+
+    @Test fun openResultSuccess() {
+        val r = SessionBridgeClient.openResultFor(200, openOk)
+        assertTrue(r.ok)
+        assertTrue(r.reachable)
+        assertEquals("https://claude.ai/code/session_xxx", r.url)
+        assertEquals("已開好 109 號喝水提醒，Claude 正在整理你的想法，我在 Claude App 打開它。", r.speech)
+        assertEquals(SessionBridgeClient.OpenRoute.OPEN_URL, SessionBridgeClient.routeFor(r))
+        // 成功但沒給 speak：唸預設句
+        val bare = SessionBridgeClient.openResultFor(200, """{"ok":true,"url":"https://claude.ai/code/s"}""")
+        assertEquals(SessionBridgeClient.OPEN_DONE_SPEECH, bare.speech)
+        // 成功但沒網址（或 null／空白）：只唸，不開
+        for (body in listOf("""{"ok":true,"speak":"好了。"}""", """{"ok":true,"url":null,"speak":"好了。"}""", """{"ok":true,"url":" ","speak":"好了。"}""")) {
+            val r2 = SessionBridgeClient.openResultFor(200, body)
+            assertNull(body, r2.url)
+            assertEquals(body, SessionBridgeClient.OpenRoute.SPEAK, SessionBridgeClient.routeFor(r2))
+        }
+    }
+
+    @Test fun openResultFailureStaysOnComputer() {
+        for (err in listOf("cli_logged_out", "start_failed", "too_many", "bad_idea")) {
+            val r = SessionBridgeClient.openResultFor(200, """{"ok":false,"error":"$err","speak":"電腦端說：$err"}""")
+            assertFalse(r.ok)
+            assertTrue(r.reachable)
+            assertEquals(err, r.error)
+            assertNull(r.url)
+            assertEquals("電腦端說：$err", r.speech)
+            // 連得到但失敗：只唸，不退回收件匣
+            assertEquals(SessionBridgeClient.OpenRoute.SPEAK, SessionBridgeClient.routeFor(r))
+        }
+        // ok=false 卻給了網址：不打開
+        val odd = SessionBridgeClient.openResultFor(200, """{"ok":false,"error":"start_failed","url":"https://claude.ai/code/x","speak":"失敗"}""")
+        assertNull(odd.url)
+        assertEquals(SessionBridgeClient.OpenRoute.SPEAK, SessionBridgeClient.routeFor(odd))
+        // 看不懂的 2xx：連得到，只唸
+        val garbled = SessionBridgeClient.openResultFor(200, "<html>")
+        assertTrue(garbled.reachable)
+        assertEquals(SessionBridgeClient.OpenRoute.SPEAK, SessionBridgeClient.routeFor(garbled))
+    }
+
+    @Test fun openResult403AndHttpErrors() {
+        val denied = SessionBridgeClient.openResultFor(403, "forbidden")
+        assertTrue(denied.reachable)
+        assertEquals(SessionBridgeClient.FORBIDDEN_SPEECH, denied.speech)
+        assertEquals(SessionBridgeClient.OpenRoute.SPEAK, SessionBridgeClient.routeFor(denied))
+        // 404（電腦端還沒有這個 API）：沒處理，退回收件匣
+        val missing = SessionBridgeClient.openResultFor(404, "")
+        assertFalse(missing.reachable)
+        assertEquals(SessionBridgeClient.OpenRoute.FALLBACK_INBOX, SessionBridgeClient.routeFor(missing))
+        // 5xx：電腦端可能做到一半，不退回收件匣（避免同一個想法開兩個專案）
+        for (code in listOf(500, 502)) {
+            val r = SessionBridgeClient.openResultFor(code, "")
+            assertTrue(r.reachable)
+            assertEquals(SessionBridgeClient.OpenRoute.SPEAK, SessionBridgeClient.routeFor(r))
+        }
+    }
+
+    @Test fun openBodyEncodesChineseAndQuotes() {
+        val idea = "做一個\"喝水\"提醒，記錄 2 公升\\天\n第二行"
+        val body = SessionBridgeClient.openBody(idea)
+        assertEquals(idea, org.json.JSONObject(body).getString("idea"))
+        assertEquals(1, org.json.JSONObject(body).length())
+        assertTrue(body.contains("\\\"喝水\\\""))
+    }
+
+    @Test fun openProjectWithFakePost() = runBlocking {
+        val seen = mutableListOf<Triple<String, String, Int>>()
+        val logs = mutableListOf<String>()
+        val client = SessionBridgeClient(
+            baseUrl = { " https://bridge.test:8781/ " },
+            transport = { _, _ -> error("不該用 GET") },
+            onLog = { logs += it },
+            post = { url, body, timeout -> seen += Triple(url, body, timeout); SessionBridgeClient.HttpResult(200, openOk) },
+        )
+        val r = client.openProject("喝水提醒 \"APP\"")
+        assertTrue(r.ok)
+        assertEquals("https://claude.ai/code/session_xxx", r.url)
+        assertEquals("https://bridge.test:8781/projects/open", seen.single().first)
+        assertEquals("喝水提醒 \"APP\"", org.json.JSONObject(seen.single().second).getString("idea"))
+        assertFalse("不能加【專案規劃】前綴", seen.single().second.contains(DispatchTrigger.PLANNING_PREFIX))
+        assertEquals(60_000, seen.single().third)
+        // 紀錄只能有狀態與耗時，不能有想法內容
+        assertTrue(logs.single().startsWith("OPEN HTTP 200 "))
+        assertFalse(logs.any { it.contains("喝水") })
+    }
+
+    @Test fun openProjectTimeoutAndConnectionFailure() = runBlocking {
+        val logs = mutableListOf<String>()
+        for (e in listOf(SocketTimeoutException("45s"), java.net.ConnectException("refused"), UnknownHostException("desktop"))) {
+            val client = SessionBridgeClient({ "https://bridge.test" }, onLog = { logs += it }, post = { _, _, _ -> throw e })
+            val r = client.openProject("喝水提醒")
+            assertFalse(r.reachable)
+            assertFalse(r.ok)
+            assertNull(r.url)
+            assertEquals(SessionBridgeClient.OpenRoute.FALLBACK_INBOX, SessionBridgeClient.routeFor(r))
+        }
+        assertTrue(logs.first().startsWith("OPEN 連線失敗 SocketTimeoutException"))
+        // 請求已送出、等回應逾時：電腦可能還在開，只唸提示、不退回收件匣
+        val slow = SessionBridgeClient({ "https://bridge.test" },
+            post = { _, _, _ -> throw SessionBridgeClient.SentNoReply(SocketTimeoutException("60s")) }).openProject("喝水提醒")
+        assertTrue(slow.reachable)
+        assertEquals(SessionBridgeClient.OPEN_PENDING_SPEECH, slow.speech)
+        assertEquals(SessionBridgeClient.OpenRoute.SPEAK, SessionBridgeClient.routeFor(slow))
+        val denied = SessionBridgeClient({ "https://bridge.test" }, post = { _, _, _ -> SessionBridgeClient.HttpResult(403, "") }).openProject("x")
+        assertTrue(denied.reachable)
+        assertEquals(SessionBridgeClient.OpenRoute.SPEAK, SessionBridgeClient.routeFor(denied))
+    }
+
+    @Test fun fallbackPayloadKeepsPlanningPrefix() {
+        // 退回收件匣時照舊加【專案規劃】
+        assertEquals("【專案規劃】喝水提醒", DispatchTrigger.Request("喝水提醒", planning = true).payload)
+        assertTrue(SessionBridgeClient.OPEN_FALLBACK_SPEECH.contains("派工收件匣"))
+    }
 }

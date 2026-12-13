@@ -120,6 +120,8 @@ class Orchestrator(
             if (OfflineParser.isNegative(utterance) && utterance.length <= 6) {
                 return remember(utterance, Reply(if (waiting.planning) "好，先不規劃。" else "好，不派工了。"))
             }
+            // 專案規劃：直接請電腦 A 開新專案（連不到才退回收件匣）
+            if (waiting.planning) return planProject(utterance, utterance.trim(), onEvent)
             val text = waiting.copy(text = utterance.trim()).payload
             return runDirect(utterance, "dispatch_send", JSONObject().put("text", text), onEvent)
         }
@@ -140,6 +142,7 @@ class Orchestrator(
                 val ask = if (req.planning) "好，請說你的想法，想做什麼、給誰用都可以。" else "好，要派什麼工？請直接說需求。"
                 return remember(utterance, Reply(ask, expectsAnswer = true))
             }
+            if (req.planning) return planProject(utterance, req.text, onEvent)
             return runDirect(utterance, "dispatch_send", JSONObject().put("text", req.payload), onEvent)
         }
 
@@ -456,6 +459,44 @@ class Orchestrator(
         return remember(utterance, Reply(a.speech, expectsAnswer = a.awaitingPick, private = true, localOnly = true))
     }
 
+    /**
+     * 專案規劃（倬 2026-12-12：用語音總控直接下指令就代表要直接做，不要再經過派工收件匣；規劃稿 M2）：
+     * POST /projects/open 請電腦 A 建資料夾、啟動 Claude。[idea] 是去掉觸發詞的想法原文，不加【專案規劃】前綴。
+     * - 成功有網址：唸電腦端的 speak，打開 Claude 對話（優先 Claude App）。
+     * - 連得到但失敗（CLI 登出、太多專案…）：只唸 speak，不改送收件匣（收件匣一樣會失敗）。
+     * - 連不到電腦 A：退回原本的派工收件匣（加前綴），先唸「已改送派工收件匣」再接收件匣的結果（決定 D5）。
+     * 電腦端回覆可能含公務內容：private＋localOnly，跟語音總機一致。
+     */
+    private suspend fun planProject(utterance: String, idea: String, onEvent: (Event) -> Unit): Reply {
+        onEvent(Event.PhaseChanged(Phase.EXECUTING))
+        val r = bridge.openProject(idea)
+        return when (tw.hoonsor.voicehub.bridge.SessionBridgeClient.routeFor(r)) {
+            tw.hoonsor.voicehub.bridge.SessionBridgeClient.OpenRoute.OPEN_URL -> {
+                val opened = openSessionUrl(r.url!!)
+                remember(utterance, Reply(r.speech, leavesApp = opened, private = true, localOnly = true))
+            }
+            tw.hoonsor.voicehub.bridge.SessionBridgeClient.OpenRoute.SPEAK ->
+                remember(utterance, Reply(r.speech, private = true, localOnly = true))
+            tw.hoonsor.voicehub.bridge.SessionBridgeClient.OpenRoute.FALLBACK_INBOX -> {
+                val payload = DispatchTrigger.Request(idea, planning = true).payload
+                val inbox = runDirect(utterance, "dispatch_send", JSONObject().put("text", payload), onEvent)
+                inbox.copy(text = tw.hoonsor.voicehub.bridge.SessionBridgeClient.OPEN_FALLBACK_SPEECH + inbox.text)
+            }
+        }
+    }
+
+    /**
+     * 打開電腦 A 回的 Claude 對話網址：先指定 Claude App（com.anthropic.claude）接手，
+     * 沒裝或它不處理這個網址就交給一般 ACTION_VIEW（瀏覽器）；都失敗回 false（只唸 speak，不當掉）。
+     * 跟 [openUi] 一樣用 context.startActivity＋FLAG_ACTIVITY_NEW_TASK。
+     */
+    private fun openSessionUrl(url: String): Boolean {
+        val uri = runCatching { android.net.Uri.parse(url) }.getOrNull() ?: return false
+        fun view() = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(view().setPackage(CLAUDE_PACKAGE)) }.isSuccess) return true
+        return runCatching { context.startActivity(view()) }.isSuccess
+    }
+
     /** 記住最近幾輪對話（「再加五分鐘」這種接續指令需要上下文） */
     private fun remember(utterance: String, reply: Reply): Reply {
         history += ChatMessage("user", utterance)
@@ -493,5 +534,7 @@ class Orchestrator(
 
     private companion object {
         const val MAX_HISTORY = 6
+        /** Claude App 的套件名稱（由它接手 claude.ai/code 網址這點未實機確認） */
+        const val CLAUDE_PACKAGE = "com.anthropic.claude"
     }
 }

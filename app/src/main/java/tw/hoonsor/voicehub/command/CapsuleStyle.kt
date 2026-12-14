@@ -18,8 +18,8 @@ data class CapsuleStyle(
     val maxWidthDp: Int = DEF_MAX_WIDTH,
     val textSp: Float = DEF_TEXT_SP,
     val gapDp: Int = DEF_GAP,
-    val dx: Int = 0,
-    val dy: Int = 0,
+    val dx: Int = DEF_DX,
+    val dy: Int = DEF_DY,
     val drag: Boolean = false,
 ) {
     fun save(p: SharedPreferences) {
@@ -41,12 +41,14 @@ data class CapsuleStyle(
         const val K_DY = "dy"
         const val K_DRAG = "drag"
 
-        /** 預設值參考 ColorOS 流體雲（倬 2026-12-14 截圖：約 33dp 高、110dp 寬，字跟狀態列差不多） */
-        const val DEF_HEIGHT = 30
-        const val DEF_MIN_WIDTH = 0
-        const val DEF_MAX_WIDTH = 0
+        /** 預設值＝倬 2026-12-14 在 OPPO Reno 14F 上用滑桿調好的數字（v0.39.1） */
+        const val DEF_HEIGHT = 28
+        const val DEF_MIN_WIDTH = 93
+        const val DEF_MAX_WIDTH = 202
         const val DEF_TEXT_SP = 11f
         const val DEF_GAP = -1
+        const val DEF_DX = -2
+        const val DEF_DY = 4
 
         val HEIGHT_RANGE = 16..60
         val MIN_WIDTH_RANGE = 0..240
@@ -66,8 +68,8 @@ data class CapsuleStyle(
                 maxWidthDp = int(K_MAX_W, DEF_MAX_WIDTH).coerceIn(MAX_WIDTH_RANGE),
                 textSp = ((all[K_TEXT] as? Number)?.toFloat() ?: DEF_TEXT_SP).coerceIn(TEXT_RANGE),
                 gapDp = int(K_GAP, DEF_GAP).coerceIn(GAP_RANGE),
-                dx = int(K_DX, 0).coerceIn(DX_RANGE),
-                dy = int(K_DY, 0).coerceIn(DY_RANGE),
+                dx = int(K_DX, DEF_DX).coerceIn(DX_RANGE),
+                dy = int(K_DY, DEF_DY).coerceIn(DY_RANGE),
                 drag = all[K_DRAG] as? Boolean ?: false,
             )
         }

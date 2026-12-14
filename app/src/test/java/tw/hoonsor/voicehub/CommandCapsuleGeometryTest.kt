@@ -150,4 +150,16 @@ class CommandCapsuleGeometryTest {
         // 捲 300px、每秒 100px：0.8 + 3 + 1.5 秒
         assertEquals(5300L, CapsuleGeometry.resultDuration(300f, 2500, 800, 100f, 1500))
     }
+
+    @org.junit.Test
+    fun capsuleDefaultsAreTunedValues() {
+        val d = tw.hoonsor.voicehub.command.CapsuleStyle()
+        org.junit.Assert.assertEquals(28, d.heightDp)
+        org.junit.Assert.assertEquals(11f, d.textSp)
+        org.junit.Assert.assertEquals(93, d.minWidthDp)
+        org.junit.Assert.assertEquals(202, d.maxWidthDp)
+        org.junit.Assert.assertEquals(-1, d.gapDp)
+        org.junit.Assert.assertEquals(-2, d.dx)
+        org.junit.Assert.assertEquals(4, d.dy)
+    }
 }

@@ -68,7 +68,8 @@ fun CommandModeCard() {
         ToggleRow("唸出查詢結果", "說「唸今日行程」這類查詢時把結果唸出來（用手機內建語音，唸的時候不收音）；關掉只在膠囊顯示文字", speak) {
             speak = it; s.commandSpeak = it
         }
-        CapsuleStyleSection()
+        // 倬 2026-12-14 已調好並改成預設值，調整區先隱藏；要再調時把 SHOW_CAPSULE_TUNING 改成 true
+        if (SHOW_CAPSULE_TUNING) CapsuleStyleSection()
         Text("辨識方式", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
         ChipRow(CommandEngine.entries.map { it.name to it.label }, engine.name) {
             engine = CommandEngine.valueOf(it)
@@ -106,3 +107,6 @@ fun CommandModeCard() {
         }
     }
 }
+
+/** 膠囊外觀滑桿（v0.38.1）；v0.39.1 起數值已定案，先不顯示 */
+private const val SHOW_CAPSULE_TUNING = false

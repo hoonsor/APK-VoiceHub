@@ -79,25 +79,26 @@ internal object CapsuleGeometry {
         screenW: Int, statusH: Int, hole: Box?,
         dx: Int, dy: Int, minH: Int, holePadV: Int, holeGapPad: Int,
         belowStatusBar: Boolean,
+        height: Int = 0, gapOverride: Int = -1,
     ): Frame {
         val h: Int
         val gap: Int
         val cx: Float
         var cy: Float
         if (hole != null && !belowStatusBar) {
-            h = max(hole.height + holePadV, minH)
-            gap = hole.width + 2 * holeGapPad
+            h = if (height > 0) height else max(hole.height + holePadV, minH)
+            gap = if (gapOverride >= 0) gapOverride else hole.width + 2 * holeGapPad
             cx = hole.centerX + dx
             cy = hole.centerY + dy
         } else if (hole != null) {
             // 放在狀態列下面時已經不跟孔同高，但仍水平對齊孔，中間不必留空
-            h = minH
+            h = if (height > 0) height else minH
             gap = 0
             cx = hole.centerX + dx
             cy = statusH + h / 2f + dy
         } else {
-            h = minH
-            gap = 0
+            h = if (height > 0) height else minH
+            gap = if (gapOverride >= 0) gapOverride else 0
             cx = screenW / 2f + dx
             cy = (if (belowStatusBar) statusH + h / 2f else statusH / 2f) + dy
         }
@@ -155,6 +156,17 @@ internal object CapsuleGeometry {
     fun windowX(centerX: Float, winW: Int, screenW: Int): Int =
         (centerX - winW / 2f).roundToInt().coerceIn(0, max(0, screenW - winW))
 
+    /**
+     * v0.38.1：結果太長時文字慢慢往左捲（倬 2026-12-14：長結果時膠囊拉長跑出畫面）。
+     * 回傳這一刻要往左移多少像素：先停 [delayMs]，再以 [pxPerSec] 捲到底後停住。
+     */
+    fun marqueeOffset(overflow: Float, elapsedMs: Long, delayMs: Long, pxPerSec: Float): Float =
+        if (overflow <= 0f || elapsedMs <= delayMs) 0f else min(overflow, (elapsedMs - delayMs) * pxPerSec / 1000f)
+
+    /** 結果要顯示多久：捲完後再停 [holdMs]，至少 [minMs]。 */
+    fun resultDuration(overflow: Float, minMs: Long, delayMs: Long, pxPerSec: Float, holdMs: Long): Long =
+        if (overflow <= 0f) minMs else max(minMs, delayMs + (overflow / pxPerSec * 1000f).toLong() + holdMs)
+
     fun stripPrefix(text: String?, prefix: String): String = text.orEmpty().removePrefix(prefix).trim()
 
     /** 「通話中，暫停」→「通話中」；沒有原因 → 空字串 */
@@ -180,7 +192,9 @@ internal object CapsuleGeometry {
  */
 class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) : CommandIndicator {
 
-    private val prefs = ctx.getSharedPreferences("command_capsule", Context.MODE_PRIVATE)
+    private val prefs = ctx.getSharedPreferences(CapsuleStyle.PREFS, Context.MODE_PRIVATE)
+    /** 設定頁的滑桿值；computeFrame 時重讀 */
+    private var style = CapsuleStyle.load(prefs)
     private val handler = Handler(Looper.getMainLooper())
 
     // 視窗（show 時決定用哪個 WindowManager，hide 時從同一個拿掉）
@@ -203,6 +217,8 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
     private var baseState = BubbleState.LISTENING      // 持續狀態
     private var flashState: BubbleState? = null        // 結果顯示中（2.5 秒）
     private var flashStartMs = 0L
+    /** 結果至少顯示多久（設定頁預覽會拉長） */
+    private var flashHoldMs = RESULT_MS
     private var level = 0f
     private var smoothLevel = 0f
     private var lastHeard: String? = null
@@ -222,6 +238,8 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
     private var curBg = Color.BLACK
     private var curBorder = BORDER_DARK
     private var widthAnim: ValueAnimator? = null
+    /** 右側文字比可用寬度多出多少像素（>0 時捲動） */
+    private var rightOverflow = 0f
 
     private val density get() = winCtx.resources.displayMetrics.density
     private fun dp(v: Float): Float = v * density
@@ -252,6 +270,7 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
             BubbleState.SUCCESS, BubbleState.NOT_COMMAND, BubbleState.FAILED, BubbleState.BLOCKED -> {
                 flashState = state
                 flashStartMs = SystemClock.uptimeMillis()
+                flashHoldMs = RESULT_MS
                 handler.removeCallbacks(endFlashRunnable)
                 handler.postDelayed(endFlashRunnable, RESULT_MS)
             }
@@ -275,6 +294,21 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
         onDisplayChanged()
     }
 
+    /** 設定頁預覽：顯示某個狀態（結果類會停 [holdMs] 毫秒，方便看長結果怎麼捲）。 */
+    fun demo(state: BubbleState, heard: String = "", result: String = "", level: Float = 0f, holdMs: Long = 6_000L) {
+        if (heard.isNotEmpty() || result.isNotEmpty()) { lastHeard = heard; lastResult = result }
+        this.level = level
+        if (state == BubbleState.LISTENING || state == BubbleState.HEARING || state == BubbleState.THINKING || state == BubbleState.PAUSED) {
+            flashState = null
+            handler.removeCallbacks(endFlashRunnable)
+        }
+        setState(state)
+        if (flashState != null) {
+            flashHoldMs = holdMs
+            rescheduleFlashEnd()
+        }
+    }
+
     /** 螢幕旋轉、鏡頭孔資訊改變、微調偏移改了之後呼叫：重新算位置與大小。 */
     fun relayout() {
         val v = capsuleView ?: return
@@ -284,6 +318,7 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
         val f = computeFrame(w)
         frame = f
         v.syncFrame()
+        v.applyTextSize()
         lp.height = f.height
         lp.y = f.top
         widthAnim?.removeAllListeners(); widthAnim?.cancel(); widthAnim = null
@@ -292,6 +327,8 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
         applyWindowWidth(curW, curShift)
         v.invalidate()
     }
+
+    private fun relayoutKeepCard() = relayout()
 
     // ───────────────────────── 視窗 ─────────────────────────
 
@@ -332,6 +369,7 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
     }
 
     private fun computeFrame(w: WindowManager): CapsuleGeometry.Frame {
+        style = CapsuleStyle.load(prefs)
         val metrics = w.currentWindowMetrics
         val insets = metrics.windowInsets
         screenW = metrics.bounds.width()
@@ -355,23 +393,24 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
             rects.filter { it.width <= small && it.height <= small && abs(it.centerX - screenW / 2f) <= screenW * 0.2f },
             screenW, max(statusH, dp(48f).roundToInt()),
         )
+        val holeGapPad = dp(4f).roundToInt()
+        autoGapDp = hole?.let { ((it.width + 2 * holeGapPad) / density).roundToInt() } ?: 0
         return CapsuleGeometry.frame(
             screenW = screenW,
             statusH = statusH,
             hole = hole,
-            dx = dp(prefFloat("dx")).roundToInt(),
-            dy = dp(prefFloat("dy")).roundToInt(),
+            dx = dp(style.dx.toFloat()).roundToInt(),
+            dy = dp(style.dy.toFloat()).roundToInt(),
             minH = dp(MIN_H_DP).roundToInt(),
             holePadV = dp(6f).roundToInt(),
-            holeGapPad = dp(4f).roundToInt(),
+            holeGapPad = holeGapPad,
             belowStatusBar = winType != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            height = if (style.heightDp > 0) dp(style.heightDp.toFloat()).roundToInt() else 0,
+            gapOverride = if (style.gapDp >= 0) dp(style.gapDp.toFloat()).roundToInt() else -1,
         )
     }
 
-    /** dx／dy 由設定畫面寫入，型別可能是 Int 或 Float，兩種都收。 */
     private var holeLogged = false
-
-    private fun prefFloat(key: String): Float = (prefs.all[key] as? Number)?.toFloat() ?: 0f
 
     private fun windowWidthFor(w: Float): Int = (ceil(w).toInt() + 2).coerceAtMost(max(1, screenW))
 
@@ -394,10 +433,20 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
 
     // ───────────────────────── 狀態 → 外觀 ─────────────────────────
 
+    /** 長結果要捲完才收：依目前的 [rightOverflow] 重新排結束時間 */
+    private fun rescheduleFlashEnd() {
+        if (flashState == null) return
+        val total = CapsuleGeometry.resultDuration(rightOverflow, flashHoldMs, MARQUEE_DELAY_MS, dp(MARQUEE_DP_PER_SEC), MARQUEE_HOLD_MS)
+        val left = (flashStartMs + total - SystemClock.uptimeMillis()).coerceAtLeast(0L)
+        handler.removeCallbacks(endFlashRunnable)
+        handler.postDelayed(endFlashRunnable, left)
+    }
+
     private fun onDisplayChanged() {
         if (cardView != null) updateCardText()
         val v = capsuleView ?: return
         val (newW, newShift) = measureTarget()
+        rescheduleFlashEnd()
         val newBg = bgColor(displayState)
         val newBorder = borderColor(displayState)
         if (abs(newW - targetW) < 0.5f && abs(newW - curW) < 0.5f && abs(newShift - curShift) < 0.5f && newBg == curBg && newBorder == curBorder) {
@@ -480,8 +529,9 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
 
     // 尺寸（跟高度連動）
     private val capH: Float get() = (frame?.height ?: dp(MIN_H_DP).roundToInt()).toFloat()
-    private val iconSize: Float get() = (capH * 0.46f).coerceIn(dp(10f), dp(16f))
-    private val padOuter: Float get() = max(dp(8f), capH * 0.30f)
+    private val iconSize: Float get() = (capH * 0.46f).coerceIn(dp(9f), dp(16f))
+    private val padOuter: Float get() = max(dp(7f), capH * 0.30f)
+    private fun textPx(): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, style.textSp, winCtx.resources.displayMetrics)
     private val padInner: Float get() = dp(5f)
     private val labelGap: Float get() = dp(4f)
     private val barsWidth: Float get() = 4 * dp(2.5f) + 3 * dp(2.5f)
@@ -491,7 +541,7 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
     /** （總寬, 中心偏移） */
     private fun measureTarget(): Pair<Float, Float> {
         val s = displayState
-        measurePaint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TEXT_SP, winCtx.resources.displayMetrics)
+        measurePaint.textSize = textPx()
         val leftIcon = if (s == BubbleState.LISTENING) dp(7f) else iconSize
         // 文字多留 2dp：剛好等寬時 TextUtils.ellipsize 會因小數誤差把字截成「完…」（v0.35.2 模擬器實測）
         val slack = dp(2f)
@@ -501,16 +551,19 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
             BubbleState.HEARING -> barsWidth
             else -> rightText(s).orEmpty().let { if (it.isEmpty()) 0f else measurePaint.measureText(it) + slack }
         }
-        val minW = 0f
-        val maxW = max(minW, (if (screenW > 0) screenW else winCtx.resources.displayMetrics.widthPixels) * MAX_WIDTH_RATIO)
+        val sw = if (screenW > 0) screenW else winCtx.resources.displayMetrics.widthPixels
+        // 兩側至少留 14dp（倬 2026-12-14：長結果時膠囊跑出畫面；曲面邊緣也會吃掉一點）
+        val margin = dp(EDGE_MARGIN_DP)
+        val maxW = if (style.maxWidthDp > 0) min(dp(style.maxWidthDp.toFloat()), sw - 2 * margin) else sw - 2 * margin
+        val minW = min(dp(style.minWidthDp.toFloat()), maxW)
         val gap = frame?.gap ?: 0
-        val cx = frame?.centerX ?: (screenW / 2f)
-        val margin = dp(6f)
+        val cx = frame?.centerX ?: (sw / 2f)
         val (l, r) = CapsuleGeometry.sides(
             gap, left, right, padOuter, padInner, minW, maxW,
             maxLeft = (cx - gap / 2f - margin).coerceAtLeast(0f),
-            maxRight = (screenW - cx - gap / 2f - margin).coerceAtLeast(0f),
+            maxRight = (sw - cx - gap / 2f - margin).coerceAtLeast(0f),
         )
+        rightOverflow = if (rightText(s).isNullOrEmpty()) 0f else (right - (r - padOuter - padInner)).coerceAtLeast(0f)
         return (gap + l + r) to (r - l) / 2f
     }
 
@@ -657,8 +710,10 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
         private val iconFill = Paint(Paint.ANTI_ALIAS_FLAG)
         private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.DEFAULT_BOLD
-            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TEXT_SP, context.resources.displayMetrics)
+            textSize = textPx()
         }
+
+        fun applyTextSize() { text.textSize = textPx(); invalidate() }
         private val aurora = Paint(Paint.ANTI_ALIAS_FLAG)
         private val auroraMatrix = Matrix()
         private var auroraShader: LinearGradient? = null
@@ -668,6 +723,13 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
         private val clip = Path()
         private val path = Path()
         private val tick = Runnable { invalidate() }
+        private var marqueeRunning = false
+        // 拖曳（設定頁打開「拖曳調整位置」時）
+        private var downRawX = 0f
+        private var downRawY = 0f
+        private var downDx = 0
+        private var downDy = 0
+        private var dragging = false
 
         fun syncFrame() = invalidate()
 
@@ -675,6 +737,7 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
             val f = frame ?: return
             val now = SystemClock.uptimeMillis()
             val s = displayState
+            marqueeRunning = false
             val h = height.toFloat().takeIf { it > 0f } ?: f.height.toFloat()
             // 膠囊中心在視窗內的 x（視窗可能被夾在螢幕邊而不完全置中）
             val lp = capsuleLp
@@ -759,7 +822,7 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
                     smoothLevel += (level - smoothLevel) * 0.25f
                     drawBars(canvas, rightEnd - barsWidth, cy, h, now)
                 }
-                else -> rightText(s)?.takeIf { it.isNotEmpty() }?.let { drawTextRight(canvas, it, rightStart, rightEnd, cy) }
+                else -> rightText(s)?.takeIf { it.isNotEmpty() }?.let { drawTextRight(canvas, it, rightStart, rightEnd, cy, now) }
             }
             canvas.restore()
 
@@ -767,7 +830,7 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
             removeCallbacks(tick)
             val animating = widthAnim?.isRunning == true
             when {
-                successFlash || s == BubbleState.THINKING || s == BubbleState.HEARING || animating -> postInvalidateOnAnimation()
+                successFlash || marqueeRunning || s == BubbleState.THINKING || s == BubbleState.HEARING || animating -> postInvalidateOnAnimation()
                 s == BubbleState.LISTENING -> postDelayed(tick, BREATH_FRAME_MS)
                 else -> Unit
             }
@@ -780,12 +843,22 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
             c.drawText(t, left, cy - (text.descent() + text.ascent()) / 2f, text)
         }
 
-        private fun drawTextRight(c: Canvas, str: String, left: Float, right: Float, cy: Float) {
+        /** 放得下就靠右；放不下就在這一段裡慢慢往左捲，捲到底停住（v0.38.1，原本是截成「…」） */
+        private fun drawTextRight(c: Canvas, str: String, left: Float, right: Float, cy: Float, now: Long) {
             val avail = (right - left).coerceAtLeast(0f)
             if (avail <= 0f) return
-            val t = TextUtils.ellipsize(str, text, avail, TextUtils.TruncateAt.END).toString()
-            val w = text.measureText(t)
-            c.drawText(t, right - w, cy - (text.descent() + text.ascent()) / 2f, text)
+            val w = text.measureText(str)
+            val baseY = cy - (text.descent() + text.ascent()) / 2f
+            if (w <= avail + 0.5f) {
+                c.drawText(str, right - w, baseY, text)
+                return
+            }
+            val off = CapsuleGeometry.marqueeOffset(w - avail, now - flashStartMs, MARQUEE_DELAY_MS, dp(MARQUEE_DP_PER_SEC))
+            c.save()
+            c.clipRect(left, 0f, right, height.toFloat())
+            c.drawText(str, left - off, baseY, text)
+            c.restore()
+            if (off < w - avail) marqueeRunning = true
         }
 
         /** 麥克風：圓角膠囊頭＋U 形托架＋支桿 */
@@ -876,6 +949,7 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
         override fun onTouchEvent(e: MotionEvent): Boolean {
             // 視窗已縮到膠囊寬；寬度動畫中視窗可能比膠囊寬一點，那一小段不接
             val inside = e.x >= pill.left && e.x <= pill.right
+            if (style.drag) return dragTouch(e, inside)
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> return inside
                 MotionEvent.ACTION_UP -> {
@@ -884,6 +958,39 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
                 }
             }
             return inside
+        }
+
+        /** 拖曳模式：手指拖到哪膠囊跟到哪，放開時存成新的左右／上下偏移（dp） */
+        private fun dragTouch(e: MotionEvent, inside: Boolean): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (!inside) return false
+                    downRawX = e.rawX; downRawY = e.rawY
+                    downDx = style.dx; downDy = style.dy
+                    dragging = false
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val mx = e.rawX - downRawX
+                    val my = e.rawY - downRawY
+                    if (!dragging && abs(mx) + abs(my) < dp(4f)) return true
+                    dragging = true
+                    val nx = (downDx + mx / density).roundToInt().coerceIn(CapsuleStyle.DX_RANGE)
+                    val ny = (downDy + my / density).roundToInt().coerceIn(CapsuleStyle.DY_RANGE)
+                    if (nx != style.dx || ny != style.dy) {
+                        style.copy(dx = nx, dy = ny).save(prefs)
+                        relayoutKeepCard()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!dragging && inside) performClick()
+                    dragging = false
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> { dragging = false; return true }
+            }
+            return true
         }
 
         override fun performClick(): Boolean {
@@ -905,9 +1012,15 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
     }
 
     companion object {
-        private const val TEXT_SP = 12f
         private const val MIN_H_DP = 22f
         private const val MAX_WIDTH_RATIO = 0.75f
+        private const val EDGE_MARGIN_DP = 14f
+        /** 長結果：先停 0.8 秒再捲，每秒 45dp，捲完停 1.5 秒 */
+        private const val MARQUEE_DELAY_MS = 800L
+        private const val MARQUEE_DP_PER_SEC = 45f
+        private const val MARQUEE_HOLD_MS = 1_500L
+        /** 最近一次算出的「自動」中間留空（dp），設定頁滑桿的起始值用 */
+        @Volatile var autoGapDp = 0
         private const val WIDTH_ANIM_MS = 220L
         /** 結果（成功、不是指令、失敗、沒執行）顯示多久再回到持續狀態 */
         private const val RESULT_MS = 2_500L

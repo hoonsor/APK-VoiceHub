@@ -68,7 +68,7 @@ fun CommandModeCard() {
         ToggleRow("唸出查詢結果", "說「唸今日行程」這類查詢時把結果唸出來（用手機內建語音，唸的時候不收音）；關掉只在膠囊顯示文字", speak) {
             speak = it; s.commandSpeak = it
         }
-        CapsuleNudgeRow()
+        CapsuleStyleSection()
         Text("辨識方式", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
         ChipRow(CommandEngine.entries.map { it.name to it.label }, engine.name) {
             engine = CommandEngine.valueOf(it)
@@ -104,27 +104,5 @@ fun CommandModeCard() {
             }
             Text("加好後下拉通知欄就有「指令模式」磚，點一下開或關。手指鍵盤可綁「開啟／關閉／切換指令模式」。", color = C.dim, style = MaterialTheme.typography.bodyMedium)
         }
-    }
-}
-
-/** 膠囊位置微調（dp）：ColorOS 回報的鏡頭孔位置不準時用；改完馬上重排 */
-@Composable
-private fun CapsuleNudgeRow() {
-    val ctx = LocalContext.current
-    val prefs = remember { ctx.getSharedPreferences("command_capsule", android.content.Context.MODE_PRIVATE) }
-    var dx by remember { mutableIntStateOf(prefs.getInt("dx", 0)) }
-    var dy by remember { mutableIntStateOf(prefs.getInt("dy", 0)) }
-    fun save(x: Int, y: Int) {
-        dx = x.coerceIn(-200, 200); dy = y.coerceIn(-60, 60)
-        prefs.edit().putInt("dx", dx).putInt("dy", dy).apply()
-        tw.hoonsor.voicehub.command.CommandService.instance?.relayoutIndicator()
-    }
-    Text("膠囊位置微調（沒對準鏡頭孔時用）：左右 $dx、上下 $dy", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
-    androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-        OutlineButton("上") { save(dx, dy - 1) }
-        OutlineButton("下") { save(dx, dy + 1) }
-        OutlineButton("左") { save(dx - 1, dy) }
-        OutlineButton("右") { save(dx + 1, dy) }
-        OutlineButton("重設") { save(0, 0) }
     }
 }

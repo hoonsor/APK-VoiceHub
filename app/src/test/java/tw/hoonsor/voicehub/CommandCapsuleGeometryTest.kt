@@ -125,4 +125,29 @@ class CommandCapsuleGeometryTest {
         val (l, r) = CapsuleGeometry.sides(gap = 20, leftContent = 40f, rightContent = 400f, padOuter = 8f, padInner = 4f, minW = 0f, maxW = 1000f, maxLeft = 500f, maxRight = 200f)
         assertEquals(52f, l, 0.01f); assertEquals(200f, r, 0.01f)
     }
+
+    // v0.38.1：倬自己設高度與中間空隙時，蓋過依鏡頭孔算的值
+    @Test fun frameUsesFixedHeightAndGap() {
+        val hole = CapsuleGeometry.Box(520, 20, 560, 60)
+        val f = CapsuleGeometry.frame(1080, 120, hole, 0, 0, minH = 78, holePadV = 24, holeGapPad = 15, belowStatusBar = false, height = 80, gapOverride = 30)
+        assertEquals(80, f.height)
+        assertEquals(30, f.gap)
+        assertEquals(40f, f.centerY, 0.01f)
+        val auto = CapsuleGeometry.frame(1080, 120, hole, 0, 0, minH = 78, holePadV = 24, holeGapPad = 15, belowStatusBar = false)
+        assertEquals(78, auto.height)
+        assertEquals(70, auto.gap)
+    }
+
+    @Test fun marqueeWaitsScrollsThenStops() {
+        assertEquals(0f, CapsuleGeometry.marqueeOffset(100f, 500, 800, 100f), 0.01f)
+        assertEquals(50f, CapsuleGeometry.marqueeOffset(100f, 1300, 800, 100f), 0.01f)
+        assertEquals(100f, CapsuleGeometry.marqueeOffset(100f, 9000, 800, 100f), 0.01f)
+        assertEquals(0f, CapsuleGeometry.marqueeOffset(0f, 9000, 800, 100f), 0.01f)
+    }
+
+    @Test fun resultDurationCoversScroll() {
+        assertEquals(2500L, CapsuleGeometry.resultDuration(0f, 2500, 800, 100f, 1500))
+        // 捲 300px、每秒 100px：0.8 + 3 + 1.5 秒
+        assertEquals(5300L, CapsuleGeometry.resultDuration(300f, 2500, 800, 100f, 1500))
+    }
 }

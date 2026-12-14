@@ -111,6 +111,9 @@ class CommandService : Service() {
         refresh()
     }
 
+    /** 設定頁預覽用：目前顯示中的膠囊 */
+    val capsule: CommandCapsule? get() = bubble as? CommandCapsule
+
     /** 設定頁微調位置後重新排版 */
     fun relayoutIndicator() {
         (bubble as? CommandCapsule)?.relayout()

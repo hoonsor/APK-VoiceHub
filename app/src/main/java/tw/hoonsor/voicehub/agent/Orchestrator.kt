@@ -64,21 +64,36 @@ class Orchestrator(
     private val bridge = tw.hoonsor.voicehub.bridge.SessionBridgeClient({ settings.bridgeBaseUrl }, onLog = { tw.hoonsor.log.HLog.i("總機", it) })
     /** 語音總機反問「第一個還是第二個？」後的 2 分鐘待選 */
     private val bridgePick = tw.hoonsor.voicehub.bridge.SessionBridgePick()
+    /** 接續對話：電腦端唸回要傳的話後 2 分鐘內等「確定」 */
+    private val bridgeConfirm = tw.hoonsor.voicehub.bridge.SessionBridgeConfirm()
+    /** 最近一次「跟〈對象〉說…」的對象：反問第幾個、選完才回 awaiting_confirm 時，用來組「〈對象〉最新回應」提示 */
+    private var messageTarget: String? = null
     /** 只說了「派工」或「專案規劃」沒講內容，下一句話就是內容；記住是哪一種 */
     private var awaitingDispatch: DispatchTrigger.Request? = null
     private val history = ArrayDeque<ChatMessage>()
 
-    val hasPending get() = pending != null || calPending != null
+    val hasPending get() = pending != null || calPending != null || bridgeConfirm.active
 
     fun reset() {
         pending = null
         calPending = null
         awaitingDispatch = null
         bridgePick.clear()
+        bridgeConfirm.clear()
+        messageTarget = null
         history.clear()
     }
 
     suspend fun handle(utterance: String, onEvent: (Event) -> Unit): Reply {
+        // 接續對話等確認中（2 分鐘）：肯定才送出；短句否定不打電腦；說別的話就放棄確認、照常處理
+        bridgeConfirm.take(utterance)?.let { d ->
+            if (!d.confirmed) {
+                messageTarget = null
+                return remember(utterance, Reply(tw.hoonsor.voicehub.bridge.SessionBridgeClient.MESSAGE_CANCEL_SPEECH, private = true, localOnly = true))
+            }
+            onEvent(Event.PhaseChanged(Phase.EXECUTING))
+            return bridgeReply(utterance, bridge.confirmMessage(d.target))
+        }
         // 語音總機剛反問「第一個還是第二個？」：2 分鐘內說「第一個」就回答它；說別的話待選就清掉、照常處理
         bridgePick.take(utterance)?.let { q ->
             if (customCall(utterance) == null) return askBridge(utterance, q, onEvent)
@@ -133,8 +148,16 @@ class Orchestrator(
         }
         // 語音總機（電腦 A 的 Claude 對話狀況）：本機判斷句型、不經 AI。回覆可能含公務內容 → 只用內建 TTS、不進對話紀錄（D3）
         // 要排在派工觸發詞之前：「利姆路專案做到哪」開頭是「利姆路」。自訂語音指令完全符合時讓給自訂指令
-        if (customCall(utterance) == null) tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.parse(utterance)?.let { q ->
-            return askBridge(utterance, q, onEvent)
+        if (customCall(utterance) == null) {
+            // 「跟語音總控說：把測試跑一遍」：接續電腦 A 上的對話（電腦端會先唸回、等確認才送）
+            tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.message(utterance)?.let { m ->
+                onEvent(Event.PhaseChanged(Phase.EXECUTING))
+                messageTarget = m.target
+                return bridgeReply(utterance, bridge.sendMessage(m))
+            }
+            tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.parse(utterance)?.let { q ->
+                return askBridge(utterance, q, onEvent)
+            }
         }
         DispatchTrigger.parse(utterance)?.let { req ->
             if (req.text.isEmpty()) {
@@ -454,9 +477,23 @@ class Orchestrator(
      */
     private suspend fun askBridge(utterance: String, q: tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Query, onEvent: (Event) -> Unit): Reply {
         onEvent(Event.PhaseChanged(Phase.EXECUTING))
-        val a = bridge.askForAnswer(q)
+        // 只有「選第幾個」可能是接續對話的後續；其他查詢就跟之前的「跟〈對象〉說」無關
+        if (q.kind != tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Kind.PICK) messageTarget = null
+        return bridgeReply(utterance, bridge.askForAnswer(q))
+    }
+
+    /**
+     * 語音總機回應 → 回覆：反問第幾個時記住待選、要確認時記住等確認（各 2 分鐘），兩種都自動再聽。
+     * 一律 private＋localOnly（只用內建 TTS、不進對話紀錄）。
+     */
+    private fun bridgeReply(utterance: String, a: tw.hoonsor.voicehub.bridge.SessionBridgeClient.Answer): Reply {
         if (a.awaitingPick) bridgePick.arm() else bridgePick.clear()
-        return remember(utterance, Reply(a.speech, expectsAnswer = a.awaitingPick, private = true, localOnly = true))
+        if (a.awaitingConfirm) bridgeConfirm.arm(messageTarget) else bridgeConfirm.clear()
+        if (!a.awaitingPick && !a.awaitingConfirm) messageTarget = null
+        return remember(
+            utterance,
+            Reply(a.speech, expectsAnswer = a.awaitingPick || a.awaitingConfirm, confirming = a.awaitingConfirm, private = true, localOnly = true),
+        )
     }
 
     /**

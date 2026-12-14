@@ -3,6 +3,7 @@ package tw.hoonsor.voicehub.bridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import tw.hoonsor.voicehub.agent.OfflineParser
 import tw.hoonsor.voicehub.dispatch.DispatchTrigger
 import java.net.HttpURLConnection
 import java.net.URL
@@ -227,6 +228,53 @@ object SessionBridgeTrigger {
         }
     }
 
+    // ---- 接續對話（POST /sessions/message）：「跟〈對象〉說〈內容〉」「告訴〈對象〉〈內容〉」 ----
+
+    /** 要傳給電腦 A 某個對話的一句話：[target] 對象（已清成關鍵字），[text] 內容（保留原話的標點） */
+    data class Message(val target: String, val text: String)
+
+    private val msgPolite = Regex("^(?:請你|請|麻煩你|麻煩|嘿|欸|喂)?(?:幫我|替我)?")
+    private val msgPunct = "\\s，。、！？!?,.；;：:～~…\\-"
+    private val msgLead = Regex("^[$msgPunct]+")
+    /** 「跟〈對象〉說／講〈內容〉」（也接受「和」）；對象取到第一個「說」「講」為止 */
+    private val msgSay = Regex("^(?:跟|和)(.+?)(?:說|講)(.*)$", RegexOption.DOT_MATCHES_ALL)
+    /**
+     * 「告訴〈對象〉〈內容〉」：中間沒有「說」，要靠「那個對話／對話／專案」或停頓（語音轉文字的逗號、空白）切開；
+     * 切不開（「告訴語音總控把測試跑一遍」）就不算，免得把內容的前幾個字當成對象。
+     */
+    private val msgTell = Regex("^告訴(.+?)(那一?個對話|的對話|對話|專案|說|講|[$msgPunct]+)(.*)$", RegexOption.DOT_MATCHES_ALL)
+    /** 對象是人稱（我／你／他…）就不是接續對話：「跟我說…」「跟你說…」「告訴我…」 */
+    private val msgPerson = Regex("^(?:我|你|妳|您)")
+    private val msgPersonExact = setOf("他", "她", "它", "他們", "她們", "它們", "大家")
+    /** 對象後面的「那個對話／那個」 */
+    private val msgThat = Regex("那一?個(?=對話$|專案$|的對話$|$)")
+    const val MAX_MESSAGE = 2000
+
+    /**
+     * 是「跟〈對象〉說〈內容〉」就回 [Message]，不是回 null。對象或內容空白、對象是人稱都不算。
+     * 派工觸發詞（「跟利姆路說…」「告訴利姆路…」）讓給派工。「請〈對象〉〈內容〉」太容易誤觸，不做。
+     */
+    fun message(utterance: String): Message? {
+        var t = utterance.trim().replace(msgLead, "")
+        if (t.isEmpty()) return null
+        if (DispatchTrigger.parse(t) != null) return null
+        t = t.replace(msgPolite, "").replace(msgLead, "")
+        if (DispatchTrigger.parse(t) != null) return null
+        val (rawTarget, rawText) = msgSay.matchEntire(t)?.let { it.groupValues[1] to it.groupValues[2] }
+            ?: msgTell.matchEntire(t)?.let { m ->
+                // 切在「那個對話／專案」時把它補回對象，讓 keyword 判斷「明講了對話」；內容開頭的「說」去掉
+                val marker = m.groupValues[2].takeIf { it.contains("對話") || it == "專案" }.orEmpty()
+                (m.groupValues[1] + marker) to m.groupValues[3].replace(Regex("^[$msgPunct]*(?:說|講)"), "")
+            }
+            ?: return null
+        val n = normalize(rawTarget)
+        if (n.isEmpty() || msgPerson.containsMatchIn(n) || n in msgPersonExact) return null
+        val target = keyword(n.replace(msgThat, ""), strict = true) ?: return null
+        val text = rawText.replace(msgLead, "").trim()
+        if (normalize(text).isEmpty() || text.length > MAX_MESSAGE) return null
+        return Message(target, text)
+    }
+
     /**
      * 從句子裡抓出的專案／對話關鍵字；清理後是空的、太長或看起來不是專案名稱回 null。
      * [strict]：「進度」「狀況」這類結尾很常見（電池狀況、下載進度），沒明講「專案」「對話」時要過濾 [notProject]；
@@ -249,7 +297,7 @@ object SessionBridgeTrigger {
 }
 
 /**
- * 語音總機的 HTTP 用戶端。查詢逾時 8 秒、開新專案逾時 45 秒；所有回應只取 speak（開專案另取 url）。
+ * 語音總機的 HTTP 用戶端。查詢逾時 8 秒；開新專案、接續對話連線 8 秒、讀取 60 秒；所有回應只取 speak（開專案另取 url）。
  * [transport]（GET）與 [post]（POST）可換成假的（單元測試用），預設用 HttpURLConnection。
  */
 class SessionBridgeClient(
@@ -284,8 +332,11 @@ class SessionBridgeClient(
         FALLBACK_INBOX,
     }
 
-    /** [speech] 要唸的話；[awaitingPick] 伺服器回 error=ambiguous，正在反問「第一個還是第二個」 */
-    data class Answer(val speech: String, val awaitingPick: Boolean = false)
+    /**
+     * [speech] 要唸的話；[awaitingPick] 伺服器回 error=ambiguous，正在反問「第一個還是第二個」；
+     * [awaitingConfirm] 伺服器回 awaiting_confirm=true，正在唸回要傳的話等倬說「確定」（接續對話）。
+     */
+    data class Answer(val speech: String, val awaitingPick: Boolean = false, val awaitingConfirm: Boolean = false)
 
     suspend fun ask(q: SessionBridgeTrigger.Query): String = request(q.path, q.kind.name).speech
 
@@ -315,6 +366,35 @@ class SessionBridgeClient(
         }
     }
 
+    /**
+     * 接續對話：POST /sessions/message {"q": 對象, "text": 內容}。電腦端先找對話、唸回要傳的話（awaiting_confirm），
+     * 倬說「確定」才用 [confirmMessage] 真的送出。內容可能含公務資料：紀錄只寫 HTTP 狀態與耗時。
+     */
+    suspend fun sendMessage(m: SessionBridgeTrigger.Message): Answer =
+        postAnswer("/sessions/message", messageBody(m), "MESSAGE", m.target)
+
+    /**
+     * 接續對話的確認：POST /sessions/message/confirm（body "{}"）。電腦要先結束舊程序再啟動，可能要十幾秒，讀取逾時 60 秒。
+     * 已送出但等不到回應 → 不重送，請倬稍後用「〈對象〉最新回應」查（[target] 只用來組這句話，不送出）。
+     */
+    suspend fun confirmMessage(target: String?): Answer =
+        postAnswer("/sessions/message/confirm", "{}", "CONFIRM", target)
+
+    private suspend fun postAnswer(path: String, body: String, label: String, target: String?): Answer = withContext(Dispatchers.IO) {
+        val start = System.currentTimeMillis()
+        try {
+            val r = post(baseUrl().trim().trimEnd('/') + path, body, MESSAGE_TIMEOUT_MS)
+            onLog?.invoke("$label HTTP ${r.code} ${System.currentTimeMillis() - start}ms")
+            messageAnswerFor(r.code, r.body)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onLog?.invoke("$label 連線失敗 ${e.javaClass.simpleName} ${System.currentTimeMillis() - start}ms")
+            // 請求已送到電腦 A、只是等太久：電腦可能已經在處理，不能讓倬重講一次（會送兩次）
+            Answer(if (e is SentNoReply) noReplySpeech(target) else speechForError(e))
+        }
+    }
+
     private suspend fun request(path: String, label: String): Answer = withContext(Dispatchers.IO) {
         val start = System.currentTimeMillis()
         try {
@@ -339,6 +419,14 @@ class SessionBridgeClient(
         /** 已送出但等不到回應：不退回收件匣（避免開兩個），請倬稍後用語音查 */
         const val OPEN_PENDING_SPEECH = "電腦 A 收到了，但還沒回覆。可能還在開，等一下說「語音清單有哪些」看看有沒有新專案。"
         const val OPEN_DONE_SPEECH = "已開好新專案。"
+        /** 接續對話：送訊息、確認都等 60 秒（確認時電腦要先結束舊程序再啟動）；連線本身仍是 [TIMEOUT_MS] */
+        const val MESSAGE_TIMEOUT_MS = 60_000
+        /** 等確認時倬說「不要」：不打電腦 */
+        const val MESSAGE_CANCEL_SPEECH = "好，沒有送出。"
+
+        /** 接續對話已送出、等不到回應時唸的話 */
+        fun noReplySpeech(target: String?): String =
+            "電腦 A 收到了，但還沒回覆。等一下說「${target ?: "專案名稱"}最新回應」看看有沒有送出。"
         /** 連不到電腦 A、改送派工收件匣時先唸這句，再接收件匣的結果 */
         const val OPEN_FALLBACK_SPEECH = "電腦 A 沒有回應，已改送派工收件匣，電腦開機後會處理。"
         const val OFFLINE_SPEECH = "電腦 A 沒有回應，可能關機或睡眠中。"
@@ -366,8 +454,25 @@ class SessionBridgeClient(
             val json = runCatching { JSONObject(body) }.getOrNull() ?: return Answer(speech)
             // bad_pick：說了不存在的號碼，電腦端還記著候選，手機也繼續等「第幾個」
             val ambiguous = json.optString("error", "") in setOf("ambiguous", "bad_pick") && speech != EMPTY_SPEECH
-            return Answer(speech, awaitingPick = ambiguous)
+            // 接續對話：電腦端唸回要傳的話、等「確定」（pick 的回應也可能帶）；同時反問第幾個時先選
+            val confirm = !ambiguous && json.optBoolean("awaiting_confirm", false) && speech != EMPTY_SPEECH
+            return Answer(speech, awaitingPick = ambiguous, awaitingConfirm = confirm)
         }
+
+        /** 接續對話的回應：跟 [answerFor] 一樣，但非 2xx 時 body 有 speak 就唸 speak（電腦端會說明為什麼不能送） */
+        fun messageAnswerFor(code: Int, body: String): Answer {
+            if (code !in 200..299) {
+                val json = runCatching { JSONObject(body) }.getOrNull()
+                if (json != null && !json.isNull("speak")) {
+                    val speak = json.optString("speak", "").replace(Regex("\\s+"), " ").trim()
+                    if (speak.isNotEmpty()) return Answer(if (speak.length > MAX_SPEECH) speak.take(MAX_SPEECH) + "……" else speak)
+                }
+            }
+            return answerFor(code, body)
+        }
+
+        /** POST /sessions/message 的 body（用 JSONObject 編，中文與引號都安全） */
+        fun messageBody(m: SessionBridgeTrigger.Message): String = JSONObject().put("q", m.target).put("text", m.text).toString()
 
         /** POST /projects/open 的 body（用 JSONObject 編，中文與引號都安全） */
         fun openBody(idea: String): String = JSONObject().put("idea", idea).toString()
@@ -476,6 +581,48 @@ class SessionBridgePick(private val clock: () -> Long = System::currentTimeMilli
         if (!wasActive) return null
         val n = SessionBridgeTrigger.pick(utterance) ?: return null
         return SessionBridgeTrigger.Query(SessionBridgeTrigger.Kind.PICK, n = n)
+    }
+
+    companion object {
+        const val WINDOW_MS = 120_000L
+    }
+}
+
+/**
+ * 接續對話的等確認狀態：電腦端唸回「要跟〈對象〉說〈內容〉，確定嗎？」後 2 分鐘內，
+ * 下一句是肯定 → 送 /sessions/message/confirm；短句否定 → 不打電腦；其他話 → 放棄確認、照常處理。
+ * [clock] 可注入（單元測試用）。
+ */
+class SessionBridgeConfirm(private val clock: () -> Long = System::currentTimeMillis) {
+    private var until = 0L
+    private var target: String? = null
+
+    /** [confirmed] 說了肯定（要送）或否定（不送）；[target] 是要接續的對象（組「〈對象〉最新回應」提示用，可能是 null） */
+    data class Decision(val confirmed: Boolean, val target: String?)
+
+    val active: Boolean get() = until > 0 && clock() < until
+
+    /** 伺服器回 awaiting_confirm=true 時呼叫 */
+    fun arm(target: String?) {
+        this.target = target
+        until = clock() + WINDOW_MS
+    }
+
+    fun clear() {
+        until = 0L
+        target = null
+    }
+
+    /** 每一句話都先問這裡；不管有沒有命中，等確認都清掉。沒在等、過期或講了別的話回 null（照常處理） */
+    fun take(utterance: String): Decision? {
+        val wasActive = active
+        val t = target
+        clear()
+        if (!wasActive) return null
+        // 「不要，改成跑 lint」這種長句是新指令，不是回答；只有短句才算否定（跟行事曆確認一樣）
+        if (OfflineParser.isNegative(utterance) && OfflineParser.normalize(utterance).length <= 6) return Decision(false, t)
+        if (OfflineParser.isAffirmative(utterance)) return Decision(true, t)
+        return null
     }
 
     companion object {

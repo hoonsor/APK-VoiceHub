@@ -73,6 +73,13 @@ class Orchestrator(
      * 只在緊接著的「第幾個」用一次；說了別的話就清掉。
      */
     private var afterPick: AfterPick? = null
+    /**
+     * 短期記憶（倬 2026-12-15：剛問完電腦 A，接著問「現在可以回覆了嗎」，AI 不知道剛剛在問什麼就亂答）：
+     * 記住最近一次語音總機查詢怎麼重問；5 分鐘內說「好了嗎／現在呢／結果呢／再問一次」就本機重問，不經 AI。
+     * 只重問「讀」的查詢；接續對話不會重送訊息，改成問那個對話的狀況。
+     */
+    private var lastBridge: (suspend () -> tw.hoonsor.voicehub.bridge.SessionBridgeClient.Answer)? = null
+    private var lastBridgeAt = 0L
 
     private sealed interface AfterPick {
         data class Message(val text: String, val target: String) : AfterPick
@@ -92,8 +99,20 @@ class Orchestrator(
         bridgeConfirm.clear()
         messageTarget = null
         afterPick = null
+        lastBridge = null
         history.clear()
     }
+
+    private fun rememberBridge(retry: (suspend () -> tw.hoonsor.voicehub.bridge.SessionBridgeClient.Answer)?) {
+        lastBridge = retry
+        lastBridgeAt = System.currentTimeMillis()
+    }
+
+    private fun statusQuery(target: String?) =
+        tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Query(tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Kind.STATUS, target?.takeIf { it.isNotBlank() })
+
+    /** 打開對話視窗時呼叫：先叫醒電腦 A 的語音總機（沒設定網址就什麼都不做） */
+    suspend fun warmBridge() = bridge.warm()
 
     suspend fun handle(utterance: String, onEvent: (Event) -> Unit): Reply {
         // 接續對話等確認中（2 分鐘）：肯定才送出；短句否定不打電腦；說別的話就放棄確認、照常處理
@@ -103,12 +122,23 @@ class Orchestrator(
                 return remember(utterance, Reply(tw.hoonsor.voicehub.bridge.SessionBridgeClient.MESSAGE_CANCEL_SPEECH, private = true, localOnly = true))
             }
             onEvent(Event.PhaseChanged(Phase.EXECUTING))
+            val q = statusQuery(d.target)
+            rememberBridge { bridge.askForAnswer(q) }
             return bridgeReply(utterance, bridge.confirmMessage(d.target))
         }
         // 語音總機剛反問「第一個還是第二個？」：2 分鐘內說「第一個」就回答它；說別的話待選就清掉、照常處理
         val picked = bridgePick.take(utterance)
         if (picked != null && customCall(utterance) == null) return askBridge(utterance, picked, onEvent)
         afterPick = null
+        lastBridge?.let { retry ->
+            if (System.currentTimeMillis() - lastBridgeAt <= BRIDGE_RETRY_MS &&
+                tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.isRetry(utterance) && customCall(utterance) == null
+            ) {
+                onEvent(Event.PhaseChanged(Phase.EXECUTING))
+                lastBridgeAt = System.currentTimeMillis()
+                return bridgeReply(utterance, retry())
+            }
+        }
         calPending?.let { op ->
             calPending = null
             when {
@@ -168,6 +198,8 @@ class Orchestrator(
             tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.message(utterance)?.let { m ->
                 onEvent(Event.PhaseChanged(Phase.EXECUTING))
                 messageTarget = m.target
+                val q = statusQuery(m.target)
+                rememberBridge { bridge.askForAnswer(q) }      // 不重送訊息，只問狀況
                 return bridgeReply(utterance, bridge.sendMessage(m))
             }
             tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.parse(utterance)?.let { q ->
@@ -496,6 +528,7 @@ class Orchestrator(
         if (q.kind != tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Kind.PICK) {
             messageTarget = null
             afterPick = null
+            rememberBridge { bridge.askForAnswer(q) }
         }
         val a = bridge.askForAnswer(q)
         val next = afterPick
@@ -525,6 +558,9 @@ class Orchestrator(
             is tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Command.Switch -> {
                 val status = c.follow == tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Follow.STATUS
                 val a = bridge.switchTo(c.target, status)
+                // 切換成功：之後重問＝問目前對話狀況；沒成功（逾時）：重問＝再切換一次（切換本身可以重複做）
+                val target = c.target
+                rememberBridge(if (a.ok) ({ bridge.askForAnswer(statusQuery(null)) }) else ({ bridge.switchTo(target, true) }))
                 val text = c.text
                 when {
                     text == null -> bridgeReply(utterance, a)
@@ -537,11 +573,15 @@ class Orchestrator(
                 }
             }
             is tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Command.Open -> {
+                rememberBridge(null)
                 val a = bridge.openSession(c.target)
                 if (a.awaitingPick) afterPick = AfterPick.Open
                 openReply(utterance, a)
             }
-            is tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Command.Alias -> bridgeReply(utterance, bridge.alias(c))
+            is tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Command.Alias -> {
+                rememberBridge { bridge.alias(c) }               // 加同一個暱稱兩次電腦端會說「本來就有」
+                bridgeReply(utterance, bridge.alias(c))
+            }
         }
     }
 
@@ -615,7 +655,10 @@ class Orchestrator(
     /** 記住最近幾輪對話（「再加五分鐘」這種接續指令需要上下文） */
     private fun remember(utterance: String, reply: Reply): Reply {
         history += ChatMessage("user", utterance)
+        if (!reply.localOnly) lastBridge = null       // 中間講了別的事，「好了嗎」就不是在問電腦 A
         val said = when {
+            // 連線結果這類固定句子不含對話內容，照實記下，AI 才不會以為已經回覆了
+            reply.localOnly && tw.hoonsor.voicehub.bridge.SessionBridgeClient.isTransportSpeech(reply.text) -> reply.text
             reply.localOnly -> "（已在手機上唸出電腦 A 的對話狀況，內容不保留）"
             reply.private -> "（已在手機上唸出行程，內容不保留）"
             else -> reply.text
@@ -648,6 +691,8 @@ class Orchestrator(
     }
 
     companion object {
+        /** 語音總機查詢後幾毫秒內說「好了嗎」算重問（5 分鐘） */
+        const val BRIDGE_RETRY_MS = 5 * 60 * 1000L
         /** 專案規劃連得到電腦 A 時的回覆（純函式，單元測試用）：只唸，不跳 App（v0.40.0） */
         fun planSpeakReply(r: tw.hoonsor.voicehub.bridge.SessionBridgeClient.OpenResult): Reply =
             Reply(r.speech, leavesApp = false, private = true, localOnly = true)

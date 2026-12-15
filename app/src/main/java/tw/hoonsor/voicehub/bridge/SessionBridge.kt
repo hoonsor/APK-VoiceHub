@@ -20,6 +20,23 @@ import java.net.URLEncoder
  *   所以這裡不呼叫任何 Log；要記紀錄只能記查詢種類、HTTP 狀態與耗時（見 [SessionBridgeClient.onLog]）。
  */
 object SessionBridgeTrigger {
+    /**
+     * 「好了嗎」「現在可以回覆我了嗎」「結果呢」「再問一次」：剛問完電腦 A 之後的重問（短期記憶，倬 2026-12-15）。
+     * 只認短句，句子裡有別的內容（例如「好了嗎，幫我定鬧鐘」）就不算。
+     */
+    fun isRetry(utterance: String): Boolean {
+        val t = utterance.replace(Regex("[\\s，。？！、,.?!~～]"), "")
+        if (t.isEmpty() || t.length > 14) return false
+        return RETRY.matches(t)
+    }
+
+    private val RETRY = Regex(
+        "^(那|所以|那現在|現在|請|那你)?" +
+            "(好了|可以了|可以(回覆|回答|回應|回)(我)?了|(它|他|電腦)?(回覆|回應|回)了|有(回覆|回應|結果|消息)了?|" +
+            "結果(呢|如何|怎樣)|再(問|試|查|唸)(一次|一下|一遍)?|重新(問|查)(一次)?|然後呢|怎麼樣了|呢|好了沒)" +
+            "(嗎|沒|沒有|呢|吧)?$",
+    )
+
 
     /**
      * LIST_SHOW／LIST_ADD／LIST_REMOVE：語音清單（查看、加入、移除）。
@@ -533,6 +550,12 @@ class SessionBridgeClient(
     suspend fun alias(c: SessionBridgeTrigger.Command.Alias): Answer =
         postAnswer("/voice-list/alias", aliasBody(c), "ALIAS", null, TIMEOUT_MS)
 
+    /** 打開對話視窗時先打一下：叫醒電腦 A 的連線、請它先摘要新回應（5 秒逾時，不唸、不管結果） */
+    suspend fun warm() {
+        if (baseUrl().isBlank()) return
+        request("/warm", "WARM", 5_000)
+    }
+
     /** 設定頁「測試連線」用：GET /health */
     suspend fun health(): String = request("/health", "HEALTH").speech
 
@@ -639,6 +662,10 @@ class SessionBridgeClient(
         fun noReplySpeech(target: String?): String =
             if (target == "") "電腦 A 收到了，但還沒回覆。等一下說「目前狀況」看看有沒有送出。"
             else "電腦 A 收到了，但還沒回覆。等一下說「${target ?: "專案名稱"}最新回應」看看有沒有送出。"
+        /** 連線結果這類固定句子（不含對話內容）：可以照實記進給 AI 的對話紀錄 */
+        fun isTransportSpeech(text: String): Boolean =
+            text.startsWith("電腦 A 收到了") || text.startsWith("電腦 A 沒有回應") || text.startsWith("語音總機")
+
         /** 連不到電腦 A、改送派工收件匣時先唸這句，再接收件匣的結果 */
         const val OPEN_FALLBACK_SPEECH = "電腦 A 沒有回應，已改送派工收件匣，電腦開機後會處理。"
         const val OFFLINE_SPEECH = "電腦 A 沒有回應，可能關機或睡眠中。"

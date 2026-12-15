@@ -55,6 +55,8 @@ class AssistantViewModel : ViewModel() {
     init {
         // 每次打開都重新向其他 APP 要動作清單（各自 5 秒逾時，不擋聆聽）
         viewModelScope.launch { runCatching { Graph.registry.refresh() } }
+        // 先叫醒電腦 A 的語音總機並請它先摘要新回應：倬接著問「目前狀況」時比較快（2026-12-15）
+        Graph.appScope.launch { runCatching { orchestrator.warmBridge() } }
         // 之前連不上而暫存的參考圖：打開對話畫面時自動補送
         if (Graph.references.size > 0) {
             Graph.appScope.launch {

@@ -68,6 +68,16 @@ class Orchestrator(
     private val bridgeConfirm = tw.hoonsor.voicehub.bridge.SessionBridgeConfirm()
     /** 最近一次「跟〈對象〉說…」的對象：反問第幾個、選完才回 awaiting_confirm 時，用來組「〈對象〉最新回應」提示 */
     private var messageTarget: String? = null
+    /**
+     * 切換／打開視窗時電腦端反問第幾個：選完之後要接著做的事（切換後送訊息、打開 Claude App）。
+     * 只在緊接著的「第幾個」用一次；說了別的話就清掉。
+     */
+    private var afterPick: AfterPick? = null
+
+    private sealed interface AfterPick {
+        data class Message(val text: String, val target: String) : AfterPick
+        data object Open : AfterPick
+    }
     /** 只說了「派工」或「專案規劃」沒講內容，下一句話就是內容；記住是哪一種 */
     private var awaitingDispatch: DispatchTrigger.Request? = null
     private val history = ArrayDeque<ChatMessage>()
@@ -81,6 +91,7 @@ class Orchestrator(
         bridgePick.clear()
         bridgeConfirm.clear()
         messageTarget = null
+        afterPick = null
         history.clear()
     }
 
@@ -95,9 +106,9 @@ class Orchestrator(
             return bridgeReply(utterance, bridge.confirmMessage(d.target))
         }
         // 語音總機剛反問「第一個還是第二個？」：2 分鐘內說「第一個」就回答它；說別的話待選就清掉、照常處理
-        bridgePick.take(utterance)?.let { q ->
-            if (customCall(utterance) == null) return askBridge(utterance, q, onEvent)
-        }
+        val picked = bridgePick.take(utterance)
+        if (picked != null && customCall(utterance) == null) return askBridge(utterance, picked, onEvent)
+        afterPick = null
         calPending?.let { op ->
             calPending = null
             when {
@@ -149,7 +160,11 @@ class Orchestrator(
         // 語音總機（電腦 A 的 Claude 對話狀況）：本機判斷句型、不經 AI。回覆可能含公務內容 → 只用內建 TTS、不進對話紀錄（D3）
         // 要排在派工觸發詞之前：「利姆路專案做到哪」開頭是「利姆路」。自訂語音指令完全符合時讓給自訂指令
         if (customCall(utterance) == null) {
-            // 「跟語音總控說：把測試跑一遍」：接續電腦 A 上的對話（電腦端會先唸回、等確認才送）
+            // 「切換至鍵盤視窗，告訴我目前狀況」「打開鍵盤視窗」「把它的暱稱設成鍵盤」（v0.40.0）
+            tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.command(utterance)?.let { c ->
+                return bridgeCommand(utterance, c, onEvent)
+            }
+            // 「跟語音總控說：把測試跑一遍」「跟它說…」（它＝目前對話）：接續電腦 A 上的對話（電腦端會先唸回、等確認才送）
             tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.message(utterance)?.let { m ->
                 onEvent(Event.PhaseChanged(Phase.EXECUTING))
                 messageTarget = m.target
@@ -478,8 +493,73 @@ class Orchestrator(
     private suspend fun askBridge(utterance: String, q: tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Query, onEvent: (Event) -> Unit): Reply {
         onEvent(Event.PhaseChanged(Phase.EXECUTING))
         // 只有「選第幾個」可能是接續對話的後續；其他查詢就跟之前的「跟〈對象〉說」無關
-        if (q.kind != tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Kind.PICK) messageTarget = null
-        return bridgeReply(utterance, bridge.askForAnswer(q))
+        if (q.kind != tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Kind.PICK) {
+            messageTarget = null
+            afterPick = null
+        }
+        val a = bridge.askForAnswer(q)
+        val next = afterPick
+        if (q.kind == tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Kind.PICK && next != null) {
+            // 說了不存在的號碼：電腦端還在等，繼續記著要接著做的事
+            if (a.awaitingPick) return bridgeReply(utterance, a)
+            afterPick = null
+            when (next) {
+                // 切換選好了：接著走接續對話的確認流程（q 空白＝剛切換的目前對話）
+                is AfterPick.Message -> if (a.ok) return sendToCurrent(utterance, next.text, next.target)
+                AfterPick.Open -> return openReply(utterance, a)
+            }
+        }
+        return bridgeReply(utterance, a)
+    }
+
+    /**
+     * 切換對話、打開視窗、暱稱（電腦端 session-bridge v0.5.0）。回覆一律 private＋localOnly。
+     * - 切換＋「跟它說〈內容〉」：切換成功才送 message（q 空白），電腦端唸回「要跟…送出嗎？」等確認；反問第幾個時選完再送。
+     * - 打開視窗：電腦端回 url 才打開 Claude App；沒有 url（沒開 Remote Control）只唸 speak。
+     */
+    private suspend fun bridgeCommand(utterance: String, c: tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Command, onEvent: (Event) -> Unit): Reply {
+        onEvent(Event.PhaseChanged(Phase.EXECUTING))
+        messageTarget = null
+        afterPick = null
+        return when (c) {
+            is tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Command.Switch -> {
+                val status = c.follow == tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Follow.STATUS
+                val a = bridge.switchTo(c.target, status)
+                val text = c.text
+                when {
+                    text == null -> bridgeReply(utterance, a)
+                    a.awaitingPick -> {
+                        afterPick = AfterPick.Message(text, c.target)
+                        bridgeReply(utterance, a)
+                    }
+                    a.ok -> sendToCurrent(utterance, text, c.target)
+                    else -> bridgeReply(utterance, a)
+                }
+            }
+            is tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Command.Open -> {
+                val a = bridge.openSession(c.target)
+                if (a.awaitingPick) afterPick = AfterPick.Open
+                openReply(utterance, a)
+            }
+            is tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Command.Alias -> bridgeReply(utterance, bridge.alias(c))
+        }
+    }
+
+    /** 切換後「跟它說〈內容〉」：送 q 空白（目前對話）；[target] 只用來組「〈對象〉最新回應」提示 */
+    private suspend fun sendToCurrent(utterance: String, text: String, target: String): Reply {
+        messageTarget = target
+        return bridgeReply(utterance, bridge.sendMessage(tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.Message("", text)))
+    }
+
+    /** 打開視窗的回覆：有 url 就打開 Claude App（跟專案規劃以前一樣，優先 Claude App） */
+    private fun openReply(utterance: String, a: tw.hoonsor.voicehub.bridge.SessionBridgeClient.Answer): Reply {
+        val url = a.url
+        if (a.awaitingPick || !a.ok || url == null) return bridgeReply(utterance, a)
+        bridgePick.clear()
+        bridgeConfirm.clear()
+        messageTarget = null
+        val opened = openSessionUrl(url)
+        return remember(utterance, Reply(a.speech, leavesApp = opened, private = true, localOnly = true))
     }
 
     /**
@@ -499,7 +579,8 @@ class Orchestrator(
     /**
      * 專案規劃（倬 2026-12-12：用語音總控直接下指令就代表要直接做，不要再經過派工收件匣；規劃稿 M2）：
      * POST /projects/open 請電腦 A 建資料夾、啟動 Claude。[idea] 是去掉觸發詞的想法原文，不加【專案規劃】前綴。
-     * - 成功有網址：唸電腦端的 speak，打開 Claude 對話（優先 Claude App）。
+     * - 成功：只唸電腦端的 speak（會告訴倬之後怎麼問進度），**不再自動打開 Claude App**
+     *   （倬 2026-12-15：最終目標是全程語音；想看自己開或說「打開〈對話〉視窗」）。url 保留不用。
      * - 連得到但失敗（CLI 登出、太多專案…）：只唸 speak，不改送收件匣（收件匣一樣會失敗）。
      * - 連不到電腦 A：退回原本的派工收件匣（加前綴），先唸「已改送派工收件匣」再接收件匣的結果（決定 D5）。
      * 電腦端回覆可能含公務內容：private＋localOnly，跟語音總機一致。
@@ -508,12 +589,9 @@ class Orchestrator(
         onEvent(Event.PhaseChanged(Phase.EXECUTING))
         val r = bridge.openProject(idea)
         return when (tw.hoonsor.voicehub.bridge.SessionBridgeClient.routeFor(r)) {
-            tw.hoonsor.voicehub.bridge.SessionBridgeClient.OpenRoute.OPEN_URL -> {
-                val opened = openSessionUrl(r.url!!)
-                remember(utterance, Reply(r.speech, leavesApp = opened, private = true, localOnly = true))
-            }
+            tw.hoonsor.voicehub.bridge.SessionBridgeClient.OpenRoute.OPEN_URL,
             tw.hoonsor.voicehub.bridge.SessionBridgeClient.OpenRoute.SPEAK ->
-                remember(utterance, Reply(r.speech, private = true, localOnly = true))
+                remember(utterance, planSpeakReply(r))
             tw.hoonsor.voicehub.bridge.SessionBridgeClient.OpenRoute.FALLBACK_INBOX -> {
                 val payload = DispatchTrigger.Request(idea, planning = true).payload
                 val inbox = runDirect(utterance, "dispatch_send", JSONObject().put("text", payload), onEvent)
@@ -569,9 +647,13 @@ class Orchestrator(
         throw AiException(errors.joinToString("；").ifBlank { "尚未設定 AI 的 API key" })
     }
 
-    private companion object {
-        const val MAX_HISTORY = 6
+    companion object {
+        /** 專案規劃連得到電腦 A 時的回覆（純函式，單元測試用）：只唸，不跳 App（v0.40.0） */
+        fun planSpeakReply(r: tw.hoonsor.voicehub.bridge.SessionBridgeClient.OpenResult): Reply =
+            Reply(r.speech, leavesApp = false, private = true, localOnly = true)
+
+        private const val MAX_HISTORY = 6
         /** Claude App 的套件名稱（由它接手 claude.ai/code 網址這點未實機確認） */
-        const val CLAUDE_PACKAGE = "com.anthropic.claude"
+        private const val CLAUDE_PACKAGE = "com.anthropic.claude"
     }
 }

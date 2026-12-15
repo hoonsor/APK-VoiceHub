@@ -24,8 +24,10 @@ object SessionBridgeTrigger {
     /**
      * LIST_SHOW／LIST_ADD／LIST_REMOVE：語音清單（查看、加入、移除）。
      * PICK：回答「你是說第一個還是第二個？」，只有 [SessionBridgePick] 在待選期間才會判斷（[pick]），[parse] 不會回 PICK。
+     * STATUS：「目前狀況」「它做到哪了」→ GET /sessions/status（keyword 空白＝目前對話；只讀，不傳訊息給對話）。
+     * OPEN：「打開〈X〉視窗」→ GET /sessions/open（回 url，由 Orchestrator 打開 Claude App），由 [command] 產生。
      */
-    enum class Kind { SEARCH, LATEST, STATS, TOP, LIST_SHOW, LIST_ADD, LIST_REMOVE, PICK }
+    enum class Kind { SEARCH, LATEST, STATS, TOP, LIST_SHOW, LIST_ADD, LIST_REMOVE, PICK, STATUS, OPEN }
 
     /**
      * [keyword] SEARCH／LATEST 一定有；LIST_ADD／LIST_REMOVE 沒有時＝「剛剛查到的那個對話」。
@@ -37,6 +39,8 @@ object SessionBridgeTrigger {
             get() {
                 val params = mutableListOf<String>()
                 keyword?.let { params += "q=" + enc(it) }
+                // status／open 的 q 空白＝目前對話：明確帶 q=（契約 v0.5.0）
+                if (keyword == null && (kind == Kind.STATUS || kind == Kind.OPEN)) params += "q="
                 n?.let { params += "n=$it" }
                 // 只有 /sessions、/sessions/latest、/stats 的契約有 include_archived
                 if (includeArchived && kind in ARCHIVABLE) params += "include_archived=true"
@@ -49,6 +53,8 @@ object SessionBridgeTrigger {
                     Kind.LIST_ADD -> "/voice-list/add"
                     Kind.LIST_REMOVE -> "/voice-list/remove"
                     Kind.PICK -> "/sessions/pick"
+                    Kind.STATUS -> "/sessions/status"
+                    Kind.OPEN -> "/sessions/open"
                 }
                 return if (params.isEmpty()) base else base + "?" + params.joinToString("&")
             }
@@ -101,6 +107,18 @@ object SessionBridgeTrigger {
         Regex("^(?:看|查|問|找)?(?:一下)?(.+?)(?:現在|目前)?$LATEST_TAIL$"),
         // 「語音總控專案現在怎麼樣了」：只有明講「專案」時才接受「怎麼樣」（避免「天氣怎麼樣」）
         Regex("^(?:看|查|問)?(?:一下)?(.+?專案)(?:現在|目前)?(?:怎麼樣|怎樣|如何)(?:了)?$"),
+    )
+
+    // ---- 目前對話的狀況（/sessions/status，q 空白） ----
+    /** 指「目前對話」的說法 */
+    private const val CURRENT = "(?:它|這個對話|目前的?對話|現在的?對話)"
+    private const val STATUS_WORD =
+        "(?:狀況|進度|狀態|做到哪(?:裡|了|一步|邊)?|在做什麼|在忙什麼|在幹嘛|最新(?:的)?(?:回應|回覆|訊息|狀況|進度))(?:如何|怎樣|怎麼樣)?(?:了)?"
+    private val status = listOf(
+        // 「它做到哪了」「這個對話的最新回應」「它現在的狀況」
+        Regex("^$CURRENT(?:的)?(?:現在|目前)?(?:的)?$STATUS_WORD$"),
+        // 「目前狀況」「現在進度」「目前的狀況如何」：一定要有「現在／目前」（「進度如何」太空泛，不收）
+        Regex("^(?:現在|目前)(?:的)?(?:狀況|進度|狀態)(?:如何|怎樣|怎麼樣)?$"),
     )
 
     // ---- 找專案的對話（/sessions） ----
@@ -173,6 +191,8 @@ object SessionBridgeTrigger {
         listQuery(t)?.let { return it }
 
         val bare = t.replace(lookPrefix, "")
+        // 「目前狀況」「它做到哪了」：問目前對話（切換過的或剛剛提過的），要排在 latest 前面
+        if (status.any { it.matches(bare) }) return Query(Kind.STATUS)
         if (top.matches(bare)) return Query(Kind.TOP, null, archivedFlag)
         if (stats.any { it.matches(bare) }) return Query(Kind.STATS, null, archivedFlag)
         for (r in latest) {
@@ -230,7 +250,7 @@ object SessionBridgeTrigger {
 
     // ---- 接續對話（POST /sessions/message）：「跟〈對象〉說〈內容〉」「告訴〈對象〉〈內容〉」 ----
 
-    /** 要傳給電腦 A 某個對話的一句話：[target] 對象（已清成關鍵字），[text] 內容（保留原話的標點） */
+    /** 要傳給電腦 A 某個對話的一句話：[target] 對象（已清成關鍵字；空字串＝目前對話），[text] 內容（保留原話的標點） */
     data class Message(val target: String, val text: String)
 
     private val msgPolite = Regex("^(?:請你|請|麻煩你|麻煩|嘿|欸|喂)?(?:幫我|替我)?")
@@ -245,7 +265,9 @@ object SessionBridgeTrigger {
     private val msgTell = Regex("^告訴(.+?)(那一?個對話|的對話|對話|專案|說|講|[$msgPunct]+)(.*)$", RegexOption.DOT_MATCHES_ALL)
     /** 對象是人稱（我／你／他…）就不是接續對話：「跟我說…」「跟你說…」「告訴我…」 */
     private val msgPerson = Regex("^(?:我|你|妳|您)")
-    private val msgPersonExact = setOf("他", "她", "它", "他們", "她們", "它們", "大家")
+    private val msgPersonExact = setOf("他", "她", "他們", "她們", "它們", "大家")
+    /** 對象是「它／這個對話」＝目前對話（q 空白，v0.40.0）；「他／她」仍當成人，不送 */
+    private val msgCurrent = Regex("^(?:它|這個對話|這個|這對話|目前的?對話|現在的?對話)$")
     /** 對象後面的「那個對話／那個」 */
     private val msgThat = Regex("那一?個(?=對話$|專案$|的對話$|$)")
     const val MAX_MESSAGE = 2000
@@ -269,10 +291,156 @@ object SessionBridgeTrigger {
             ?: return null
         val n = normalize(rawTarget)
         if (n.isEmpty() || msgPerson.containsMatchIn(n) || n in msgPersonExact) return null
+        if (msgCurrent.matches(n)) {
+            val text = rawText.replace(msgLead, "").trim()
+            if (normalize(text).isEmpty() || text.length > MAX_MESSAGE) return null
+            return Message("", text)
+        }
         val target = keyword(n.replace(msgThat, ""), strict = true) ?: return null
         val text = rawText.replace(msgLead, "").trim()
         if (normalize(text).isEmpty() || text.length > MAX_MESSAGE) return null
         return Message(target, text)
+    }
+
+    // ---- 切換對話、打開視窗、暱稱（v0.40.0，電腦端 session-bridge v0.5.0） ----
+
+    /** 切換、打開、暱稱這類「控制」指令（狀況查詢走 [parse] 的 [Kind.STATUS]） */
+    sealed interface Command {
+        /** 「切換至〈X〉視窗，〈後續〉」：POST /sessions/switch。[text] 只有 [Follow.MESSAGE] 有 */
+        data class Switch(val target: String, val follow: Follow = Follow.NONE, val text: String? = null) : Command
+        /** 「打開〈X〉視窗」：GET /sessions/open；[target] 空字串＝目前對話 */
+        data class Open(val target: String) : Command
+        /** 暱稱：POST /voice-list/alias；[target] 空字串＝目前對話（remove 時電腦端用 alias 本身找） */
+        data class Alias(val target: String, val alias: String, val remove: Boolean) : Command
+    }
+
+    /** 切換後要做的事：NONE 只切換；STATUS 切換＋唸狀況（follow=status）；MESSAGE 切換後走接續對話確認流程 */
+    enum class Follow { NONE, STATUS, MESSAGE }
+
+    private val brackets = Regex("[【】「」『』《》〈〉<>\"'“”‘’]")
+    private val switchLead = Regex("^(?:切換至|切換到|切到|換到)")
+    /** 〈X〉後面的「視窗／對話」 */
+    private val switchSuffix = Regex("^(?:的)?(?:對話視窗|視窗|對話)")
+    /** 後續是狀況類：「告訴我目前狀況」「它做到哪了」「最新回應」「在做什麼」 */
+    private val switchStatus = Regex(
+        "^(?:告訴我|跟我說|說一下|看一下|看看|查一下|唸一下|念一下)?$CURRENT?(?:的)?(?:現在|目前)?(?:的)?$STATUS_WORD(?:呢|嗎|啊|呀|喔|吧)?[$msgPunct]*$",
+    )
+    /** 後續是「跟它說／告訴它〈內容〉」：切換的語境下「他／她」也是指那個視窗 */
+    private val switchMsg = Regex("^(?:(?:跟|和)(?:它|他|她|這個對話)(?:說|講)|告訴(?:它|他|她|這個對話)(?:說|講)?)(.*)$", RegexOption.DOT_MATCHES_ALL)
+    private val hasPause = Regex("[$msgPunct]")
+    /**
+     * 沒有「視窗／對話」結尾時，〈X〉不能是這些：避免搶走「切到下一首」「切換到靜音」「換到明天」「切到指令模式」這類指令。
+     * 有明講「視窗／對話」就不檢查（暱稱可能剛好是這些字）。
+     */
+    private val notSwitchTarget = Regex(
+        "模式|下一|上一|首|歌|音樂|頁|頻道|藍牙|wifi|網路|靜音|震動|響鈴|螢幕|橫向|直向|喇叭|耳機|擴音|聽筒|輸入法|英文|中文|注音|" +
+            "桌面|主畫面|相機|鏡頭|夜間|深色|淺色|飛航|省電|點|格|^台|台$",
+    )
+
+    private val openRe = Regex("^(?:幫我|請|請你)?(?:打開|開啟|叫出|開)(.+?)(?:的)?(?:對話視窗|視窗|對話)$")
+    /** 「打開〈X〉視窗」裡 X 不能是系統或本 APP 的東西（設定視窗、浮動視窗…），讓給一般指令 */
+    private val notOpenTarget = Regex("設定|藍牙|wifi|網路|通知|浮動|懸浮|分割|子母|多工|相機|指令|點擊|方格|按鈕|面板|快捷|瀏覽器")
+    private val currentTarget = Regex("^(?:它|它的|這個|這個的|這|目前|目前的|現在|現在的|這個對話|目前的?對話|現在的?對話)$")
+
+    private const val SET_VERB = "(?:設成|設為|設定成|設定為|改成|改為|取成|取為|叫做|叫)"
+    private val aliasSet = listOf(
+        // 「把〈X〉的暱稱設成〈Y〉」「把它的暱稱改成〈Y〉」
+        Regex("^(?:把|將)(.+?)(?:的)?暱稱$SET_VERB(.+)$"),
+        // 「幫〈X〉加暱稱〈Y〉」「替〈X〉取一個暱稱叫〈Y〉」「給它加個暱稱〈Y〉」
+        Regex("^(?:幫|替|給)(.+?)(?:加上|加|新增|取|設定|設)(?:一個|個)?暱稱(?:叫做|叫|為)?(.+)$"),
+        // 「〈X〉的暱稱叫〈Y〉」（不收「是」：「它的暱稱是什麼」是問句）
+        Regex("^(.+?)的暱稱$SET_VERB(.+)$"),
+    )
+    private val aliasRemove = listOf(
+        // 「刪掉暱稱〈Y〉」「移除暱稱〈Y〉」
+        Regex("^(?:刪掉|刪除|移除|拿掉|去掉|取消)暱稱(.+)$"),
+        // 「把暱稱〈Y〉刪掉」
+        Regex("^(?:把|將)?暱稱(.+?)(?:刪掉|刪除|移除|拿掉|去掉|取消)$"),
+    )
+    /** 暱稱本身不能是問句或代名詞 */
+    private val badAlias = Regex("什麼|啥|哪|嗎|呢|幾|^(?:它|這個|那個|我|你|他|她)$")
+
+    /**
+     * 是切換／打開視窗／暱稱就回 [Command]，不是回 null。純函式。
+     * 要排在 [message]、[parse] 之前；自訂語音指令完全符合時由 Orchestrator 讓給自訂指令。
+     */
+    fun command(utterance: String): Command? {
+        var raw = utterance.trim().replace(msgLead, "")
+        if (raw.isEmpty() || DispatchTrigger.parse(raw) != null) return null
+        raw = raw.replace(msgPolite, "").replace(msgLead, "")
+        if (raw.isEmpty() || DispatchTrigger.parse(raw) != null) return null
+        switchLead.find(raw)?.let { return switchCommand(raw.substring(it.range.last + 1)) }
+        val t = normalize(raw).replace(brackets, "").replace(polite, "").replace(tail, "")
+        if (t.isEmpty() || t.length > 40) return null
+        openCommand(t)?.let { return it }
+        return aliasCommand(t)
+    }
+
+    /**
+     * 「切換至」之後的部分 → [Command.Switch]。從最短的〈X〉開始試，後面接「視窗／對話」（可省）、停頓（可省）、
+     * 然後是空白（只切換）、狀況類或「跟它說〈內容〉」；第一個說得通的切法就是答案。〈X〉裡有停頓就不算。
+     */
+    private fun switchCommand(body: String): Command.Switch? {
+        val limit = minOf(body.length, 24)
+        for (i in 1..limit) {
+            val x = body.substring(0, i).replace(brackets, "")
+            if (hasPause.containsMatchIn(x.trim())) return null
+            var rest = body.substring(i)
+            val suffix = switchSuffix.find(rest)
+            val explicit = suffix != null
+            if (suffix != null) rest = rest.substring(suffix.range.last + 1)
+            rest = rest.replace(msgLead, "")
+            val (follow, text) = when {
+                rest.isEmpty() -> Follow.NONE to null
+                switchStatus.matches(rest.lowercase()) -> Follow.STATUS to null
+                else -> {
+                    val mm = switchMsg.matchEntire(rest) ?: continue
+                    val t = mm.groupValues[1].replace(msgLead, "").trim()
+                    if (normalize(t).isEmpty() || t.length > MAX_MESSAGE) return null
+                    Follow.MESSAGE to t
+                }
+            }
+            val target = switchTarget(x, explicit) ?: return null
+            return Command.Switch(target, follow, text)
+        }
+        return null
+    }
+
+    private fun switchTarget(x: String, explicit: Boolean): String? {
+        val n = normalize(x)
+        if (n.isEmpty() || n.length > 15 || n == "視窗" || n == "對話" || n == "對話視窗") return null
+        if (!explicit && (notSwitchTarget.containsMatchIn(n) || notProject.containsMatchIn(n))) return null
+        return keyword(n, strict = false)
+    }
+
+    private fun openCommand(t: String): Command.Open? {
+        val m = openRe.matchEntire(t) ?: return null
+        val x = m.groupValues[1]
+        if (currentTarget.matches(x)) return Command.Open("")
+        if (notOpenTarget.containsMatchIn(x)) return null
+        return keyword(x, strict = false)?.let { Command.Open(it) }
+    }
+
+    private fun aliasCommand(t: String): Command.Alias? {
+        if (!t.contains("暱稱")) return null
+        for (r in aliasRemove) {
+            val m = r.matchEntire(t) ?: continue
+            return aliasName(m.groupValues[1])?.let { Command.Alias("", it, remove = true) }
+        }
+        for (r in aliasSet) {
+            val m = r.matchEntire(t) ?: continue
+            val alias = aliasName(m.groupValues[2]) ?: return null
+            val x = m.groupValues[1]
+            if (currentTarget.matches(x)) return Command.Alias("", alias, remove = false)
+            return keyword(x, strict = false)?.let { Command.Alias(it, alias, remove = false) }
+        }
+        return null
+    }
+
+    private fun aliasName(raw: String): String? {
+        val a = raw.replace(brackets, "").replace(tail, "")
+        if (a.isEmpty() || a.length > 15 || badAlias.containsMatchIn(a)) return null
+        return a
     }
 
     /**
@@ -297,7 +465,7 @@ object SessionBridgeTrigger {
 }
 
 /**
- * 語音總機的 HTTP 用戶端。查詢逾時 8 秒；開新專案、接續對話連線 8 秒、讀取 60 秒；所有回應只取 speak（開專案另取 url）。
+ * 語音總機的 HTTP 用戶端。查詢連線與讀取 8 秒（狀況查詢、切換讀取 45 秒）；開新專案、接續對話連線 8 秒、讀取 60 秒；回應只取 speak（開專案、打開視窗另取 url）。
  * [transport]（GET）與 [post]（POST）可換成假的（單元測試用），預設用 HttpURLConnection。
  */
 class SessionBridgeClient(
@@ -335,13 +503,35 @@ class SessionBridgeClient(
     /**
      * [speech] 要唸的話；[awaitingPick] 伺服器回 error=ambiguous，正在反問「第一個還是第二個」；
      * [awaitingConfirm] 伺服器回 awaiting_confirm=true，正在唸回要傳的話等倬說「確定」（接續對話）。
+     * [ok] 伺服器的 ok（切換成功才接著送訊息）；[url] 只有 ok 時才帶（/sessions/open 的 Claude 對話網址）。
      */
-    data class Answer(val speech: String, val awaitingPick: Boolean = false, val awaitingConfirm: Boolean = false)
+    data class Answer(
+        val speech: String,
+        val awaitingPick: Boolean = false,
+        val awaitingConfirm: Boolean = false,
+        val ok: Boolean = false,
+        val url: String? = null,
+    )
 
-    suspend fun ask(q: SessionBridgeTrigger.Query): String = request(q.path, q.kind.name).speech
+    suspend fun ask(q: SessionBridgeTrigger.Query): String = request(q.path, q.kind.name, timeoutFor(q.kind)).speech
 
     /** 跟 [ask] 一樣，但會告訴你是不是在等倬選第幾個 */
-    suspend fun askForAnswer(q: SessionBridgeTrigger.Query): Answer = request(q.path, q.kind.name)
+    suspend fun askForAnswer(q: SessionBridgeTrigger.Query): Answer = request(q.path, q.kind.name, timeoutFor(q.kind))
+
+    /**
+     * 切換目前對話：POST /sessions/switch {"q": 對象, "follow": "status" | ""}。
+     * follow=status 時電腦端可能要用 Claude 摘要（最久約 25 秒），讀取逾時 45 秒。可能回 ambiguous（反問第幾個）。
+     */
+    suspend fun switchTo(target: String, followStatus: Boolean): Answer =
+        postAnswer("/sessions/switch", switchBody(target, followStatus), "SWITCH", null, STATUS_TIMEOUT_MS)
+
+    /** 打開對話視窗：GET /sessions/open?q=（空白＝目前對話）；ok 時 [Answer.url] 是 Claude 對話網址 */
+    suspend fun openSession(target: String): Answer =
+        request(SessionBridgeTrigger.Query(SessionBridgeTrigger.Kind.OPEN, target.ifEmpty { null }).path, "OPEN_SESSION", TIMEOUT_MS)
+
+    /** 暱稱：POST /voice-list/alias {"q", "alias", "action": "add" | "remove"}（q 空白＝目前對話） */
+    suspend fun alias(c: SessionBridgeTrigger.Command.Alias): Answer =
+        postAnswer("/voice-list/alias", aliasBody(c), "ALIAS", null, TIMEOUT_MS)
 
     /** 設定頁「測試連線」用：GET /health */
     suspend fun health(): String = request("/health", "HEALTH").speech
@@ -380,10 +570,16 @@ class SessionBridgeClient(
     suspend fun confirmMessage(target: String?): Answer =
         postAnswer("/sessions/message/confirm", "{}", "CONFIRM", target)
 
-    private suspend fun postAnswer(path: String, body: String, label: String, target: String?): Answer = withContext(Dispatchers.IO) {
+    private suspend fun postAnswer(
+        path: String,
+        body: String,
+        label: String,
+        target: String?,
+        timeoutMs: Int = MESSAGE_TIMEOUT_MS,
+    ): Answer = withContext(Dispatchers.IO) {
         val start = System.currentTimeMillis()
         try {
-            val r = post(baseUrl().trim().trimEnd('/') + path, body, MESSAGE_TIMEOUT_MS)
+            val r = post(baseUrl().trim().trimEnd('/') + path, body, timeoutMs)
             onLog?.invoke("$label HTTP ${r.code} ${System.currentTimeMillis() - start}ms")
             messageAnswerFor(r.code, r.body)
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -391,16 +587,23 @@ class SessionBridgeClient(
         } catch (e: Exception) {
             onLog?.invoke("$label 連線失敗 ${e.javaClass.simpleName} ${System.currentTimeMillis() - start}ms")
             // 請求已送到電腦 A、只是等太久：電腦可能已經在處理，不能讓倬重講一次（會送兩次）
-            Answer(if (e is SentNoReply) noReplySpeech(target) else speechForError(e))
+            Answer(
+                when {
+                    e !is SentNoReply -> speechForError(e)
+                    label == "MESSAGE" || label == "CONFIRM" -> noReplySpeech(target)
+                    else -> SENT_NO_REPLY_SPEECH
+                },
+            )
         }
     }
 
-    private suspend fun request(path: String, label: String): Answer = withContext(Dispatchers.IO) {
+    private suspend fun request(path: String, label: String, timeoutMs: Int = TIMEOUT_MS): Answer = withContext(Dispatchers.IO) {
         val start = System.currentTimeMillis()
         try {
-            val r = transport(baseUrl().trim().trimEnd('/') + path, TIMEOUT_MS)
+            val r = transport(baseUrl().trim().trimEnd('/') + path, timeoutMs)
             onLog?.invoke("$label HTTP ${r.code} ${System.currentTimeMillis() - start}ms")
-            answerFor(r.code, r.body)
+            // 新端點（status／open）非 2xx 時電腦端會用 speak 說明原因
+            if (label == "STATUS" || label == "OPEN_SESSION") messageAnswerFor(r.code, r.body) else answerFor(r.code, r.body)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -423,10 +626,19 @@ class SessionBridgeClient(
         const val MESSAGE_TIMEOUT_MS = 60_000
         /** 等確認時倬說「不要」：不打電腦 */
         const val MESSAGE_CANCEL_SPEECH = "好，沒有送出。"
+        /** 狀況查詢、切換：電腦端可能要用 Claude 摘要（最久約 25 秒），讀取逾時 45 秒（連線仍是 [TIMEOUT_MS]） */
+        const val STATUS_TIMEOUT_MS = 45_000
+        /** 切換、暱稱已送出但等不到回應 */
+        const val SENT_NO_REPLY_SPEECH = "電腦 A 收到了，但還沒回覆，等一下再問問看。"
 
-        /** 接續對話已送出、等不到回應時唸的話 */
+        /** 各種 GET 查詢的讀取逾時：狀況 45 秒，其他 8 秒 */
+        fun timeoutFor(kind: SessionBridgeTrigger.Kind): Int =
+            if (kind == SessionBridgeTrigger.Kind.STATUS) STATUS_TIMEOUT_MS else TIMEOUT_MS
+
+        /** 接續對話已送出、等不到回應時唸的話；[target] 空字串＝目前對話（改請倬問「目前狀況」） */
         fun noReplySpeech(target: String?): String =
-            "電腦 A 收到了，但還沒回覆。等一下說「${target ?: "專案名稱"}最新回應」看看有沒有送出。"
+            if (target == "") "電腦 A 收到了，但還沒回覆。等一下說「目前狀況」看看有沒有送出。"
+            else "電腦 A 收到了，但還沒回覆。等一下說「${target ?: "專案名稱"}最新回應」看看有沒有送出。"
         /** 連不到電腦 A、改送派工收件匣時先唸這句，再接收件匣的結果 */
         const val OPEN_FALLBACK_SPEECH = "電腦 A 沒有回應，已改送派工收件匣，電腦開機後會處理。"
         const val OFFLINE_SPEECH = "電腦 A 沒有回應，可能關機或睡眠中。"
@@ -456,7 +668,9 @@ class SessionBridgeClient(
             val ambiguous = json.optString("error", "") in setOf("ambiguous", "bad_pick") && speech != EMPTY_SPEECH
             // 接續對話：電腦端唸回要傳的話、等「確定」（pick 的回應也可能帶）；同時反問第幾個時先選
             val confirm = !ambiguous && json.optBoolean("awaiting_confirm", false) && speech != EMPTY_SPEECH
-            return Answer(speech, awaitingPick = ambiguous, awaitingConfirm = confirm)
+            val ok = json.optBoolean("ok", false)
+            val url = json.optString("url", "").takeIf { ok && !json.isNull("url") && it.isNotBlank() }?.trim()
+            return Answer(speech, awaitingPick = ambiguous, awaitingConfirm = confirm, ok = ok, url = url)
         }
 
         /** 接續對話的回應：跟 [answerFor] 一樣，但非 2xx 時 body 有 speak 就唸 speak（電腦端會說明為什麼不能送） */
@@ -473,6 +687,14 @@ class SessionBridgeClient(
 
         /** POST /sessions/message 的 body（用 JSONObject 編，中文與引號都安全） */
         fun messageBody(m: SessionBridgeTrigger.Message): String = JSONObject().put("q", m.target).put("text", m.text).toString()
+
+        /** POST /sessions/switch 的 body：follow 只有 "status" 或空字串 */
+        fun switchBody(target: String, followStatus: Boolean): String =
+            JSONObject().put("q", target).put("follow", if (followStatus) "status" else "").toString()
+
+        /** POST /voice-list/alias 的 body */
+        fun aliasBody(c: SessionBridgeTrigger.Command.Alias): String =
+            JSONObject().put("q", c.target).put("alias", c.alias).put("action", if (c.remove) "remove" else "add").toString()
 
         /** POST /projects/open 的 body（用 JSONObject 編，中文與引號都安全） */
         fun openBody(idea: String): String = JSONObject().put("idea", idea).toString()
@@ -511,7 +733,7 @@ class SessionBridgeClient(
         private fun httpGet(url: String, timeoutMs: Int): HttpResult {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = timeoutMs
+                connectTimeout = minOf(timeoutMs, TIMEOUT_MS)   // 連不上很快就知道；讀取可以等比較久（狀況 45 秒）
                 readTimeout = timeoutMs
                 useCaches = false
                 setRequestProperty("Accept", "application/json")

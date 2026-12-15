@@ -65,6 +65,13 @@ object ProviderPolicy {
         }
     }
 
+    /**
+     * 電腦 A 的對話內容能不能交給 AI（v0.41.0）：開關開著，而且會用到的 AI 服務都不是大陸廠牌雲端（§4）。
+     * [urls] 是主力與（有開的）備援網址；空白的略過。
+     */
+    fun sessionContextAllowed(enabled: Boolean, vararg urls: String?): Boolean =
+        enabled && urls.filterNotNull().filter { it.isNotBlank() }.none { classify(it) == Kind.MAINLAND_CLOUD }
+
     /** 設定頁要顯示的提醒；不需要提醒時回 null */
     fun notice(url: String): Notice? = when (classify(url)) {
         Kind.MAINLAND_CLOUD -> Notice(

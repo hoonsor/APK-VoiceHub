@@ -528,12 +528,22 @@ class SessionBridgeClient(
         val awaitingConfirm: Boolean = false,
         val ok: Boolean = false,
         val url: String? = null,
+        /** switch／status／latest 成功時電腦端附上的對話最近內容（v0.41.0，已在電腦端遮罩）；沒有＝null */
+        val context: SessionContext? = null,
     )
 
     suspend fun ask(q: SessionBridgeTrigger.Query): String = request(q.path, q.kind.name, timeoutFor(q.kind)).speech
 
-    /** 跟 [ask] 一樣，但會告訴你是不是在等倬選第幾個 */
-    suspend fun askForAnswer(q: SessionBridgeTrigger.Query): Answer = request(q.path, q.kind.name, timeoutFor(q.kind))
+    /** 跟 [ask] 一樣，但會告訴你是不是在等倬選第幾個；[timeoutMs] 不給就依種類（選第幾個接著問電腦時要等比較久） */
+    suspend fun askForAnswer(q: SessionBridgeTrigger.Query, timeoutMs: Int = timeoutFor(q.kind)): Answer = request(q.path, q.kind.name, timeoutMs)
+
+    /**
+     * 問電腦（第二層，v0.41.0）：POST /sessions/ask {"q": 對象（空白＝目前對話）, "question": 問題}。
+     * 電腦上的 Claude 讀對話紀錄＋專案檔案（只讀）回答，最多跑 120 秒，所以讀取逾時 [ASK_TIMEOUT_MS]（連線仍 8 秒）。
+     * 只讀、不會傳訊息給那個對話，可以重問。問題與回答可能含專案內容：紀錄只寫 HTTP 狀態與耗時。
+     */
+    suspend fun askQuestion(question: String, target: String = ""): Answer =
+        postAnswer("/sessions/ask", askBody(target, question), "ASK", target, ASK_TIMEOUT_MS)
 
     /**
      * 切換目前對話：POST /sessions/switch {"q": 對象, "follow": "status" | ""}。
@@ -613,6 +623,7 @@ class SessionBridgeClient(
             Answer(
                 when {
                     e !is SentNoReply -> speechForError(e)
+                    label == "ASK" -> ASK_NO_REPLY_SPEECH
                     label == "MESSAGE" || label == "CONFIRM" -> noReplySpeech(target)
                     else -> SENT_NO_REPLY_SPEECH
                 },
@@ -651,6 +662,12 @@ class SessionBridgeClient(
         const val MESSAGE_CANCEL_SPEECH = "好，沒有送出。"
         /** 狀況查詢、切換：電腦端可能要用 Claude 摘要（最久約 25 秒），讀取逾時 45 秒（連線仍是 [TIMEOUT_MS]） */
         const val STATUS_TIMEOUT_MS = 45_000
+        /** 問電腦：電腦端最多跑 120 秒，手機等 150 秒（連線仍是 [TIMEOUT_MS]） */
+        const val ASK_TIMEOUT_MS = 150_000
+        /** 問電腦時先唸的過場 */
+        const val ASK_WAIT_SPEECH = "我去查一下，大概一分鐘。"
+        /** 問電腦已送出但 150 秒還沒回答（開頭是「電腦 A 收到了」，算連線結果句） */
+        const val ASK_NO_REPLY_SPEECH = "電腦 A 收到了，但查太久還沒回答，等一下說「再問一次」。"
         /** 切換、暱稱已送出但等不到回應 */
         const val SENT_NO_REPLY_SPEECH = "電腦 A 收到了，但還沒回覆，等一下再問問看。"
 
@@ -697,7 +714,7 @@ class SessionBridgeClient(
             val confirm = !ambiguous && json.optBoolean("awaiting_confirm", false) && speech != EMPTY_SPEECH
             val ok = json.optBoolean("ok", false)
             val url = json.optString("url", "").takeIf { ok && !json.isNull("url") && it.isNotBlank() }?.trim()
-            return Answer(speech, awaitingPick = ambiguous, awaitingConfirm = confirm, ok = ok, url = url)
+            return Answer(speech, awaitingPick = ambiguous, awaitingConfirm = confirm, ok = ok, url = url, context = SessionContext.parse(json.optJSONObject("context")))
         }
 
         /** 接續對話的回應：跟 [answerFor] 一樣，但非 2xx 時 body 有 speak 就唸 speak（電腦端會說明為什麼不能送） */
@@ -718,6 +735,10 @@ class SessionBridgeClient(
         /** POST /sessions/switch 的 body：follow 只有 "status" 或空字串 */
         fun switchBody(target: String, followStatus: Boolean): String =
             JSONObject().put("q", target).put("follow", if (followStatus) "status" else "").toString()
+
+        /** POST /sessions/ask 的 body：q 空白＝目前對話 */
+        fun askBody(target: String, question: String): String =
+            JSONObject().put("q", target).put("question", question).toString()
 
         /** POST /voice-list/alias 的 body */
         fun aliasBody(c: SessionBridgeTrigger.Command.Alias): String =
@@ -876,5 +897,169 @@ class SessionBridgeConfirm(private val clock: () -> Long = System::currentTimeMi
 
     companion object {
         const val WINDOW_MS = 120_000L
+    }
+}
+
+/**
+ * 電腦端附在 switch／status／latest 回應裡的對話最近內容（session-bridge v0.6.0，倬 2026-12-15 決定）。
+ * [text] 是最近幾輪（最多約 6000 字），電腦端已遮罩身分證、手機、Email、金鑰；[at] 是電腦端的時間（毫秒）。
+ * 用途：倬追問這個對話時交給 AI（MiniMax 國際版）回答（第一層）。倬說明他的專案沒有公務個資（AI-PROFILE §4 例外）。
+ */
+data class SessionContext(
+    val id: String,
+    val title: String,
+    val aliases: List<String> = emptyList(),
+    val project: String = "",
+    val status: String = "",
+    val text: String,
+    val at: Long = 0L,
+) {
+    companion object {
+        /** 交給 AI 的內容上限（電腦端約 6000 字，這裡只是保險） */
+        const val MAX_TEXT = 8000
+
+        /** 解析 context 欄位（純函式）；沒有、不是物件或 text 空白回 null */
+        fun parse(o: JSONObject?): SessionContext? {
+            if (o == null) return null
+            fun str(k: String) = if (o.isNull(k)) "" else o.optString(k, "").trim()
+            val text = str("text")
+            if (text.isEmpty()) return null
+            val aliases = o.optJSONArray("aliases")?.let { a ->
+                (0 until a.length()).mapNotNull { i -> if (a.isNull(i)) null else a.optString(i).trim().takeIf { it.isNotEmpty() } }
+            }.orEmpty()
+            return SessionContext(
+                id = str("id"),
+                title = str("title"),
+                aliases = aliases,
+                project = str("project"),
+                status = str("status"),
+                text = if (text.length > MAX_TEXT) text.takeLast(MAX_TEXT) else text,
+                at = o.optLong("at", 0L),
+            )
+        }
+    }
+}
+
+/**
+ * 記住最近一次電腦端給的對話內容，有效 [VALID_MS]（30 分鐘，從手機收到時算）。
+ * 切換到別的對話就換新（[replace] 傳 null＝切換成功但那個對話沒附內容，舊的也不能再用）。[clock] 可注入（單元測試用）。
+ */
+class SessionContextMemory(private val clock: () -> Long = System::currentTimeMillis) {
+    private var ctx: SessionContext? = null
+    private var at = 0L
+
+    /** 有效的內容；過期或沒有回 null */
+    val current: SessionContext?
+        get() = ctx?.takeIf { clock() - at <= VALID_MS }
+
+    /** 30 分鐘內切換過（或拿到過內容）：「問它」「幫我查」才成立 */
+    val hasCurrent: Boolean
+        get() = at > 0 && clock() - at <= VALID_MS
+
+    fun replace(c: SessionContext?) {
+        ctx = c
+        at = clock()
+    }
+
+    fun clear() {
+        ctx = null
+        at = 0L
+    }
+
+    companion object {
+        const val VALID_MS = 30 * 60 * 1000L
+    }
+}
+
+/**
+ * 問電腦（第二層）的固定句型，不經 AI（v0.41.0）：
+ * - 「問它〈問題〉」「幫我問它〈問題〉」「問一下它〈問題〉」→ 目前對話（[hasCurrent] 才成立）
+ * - 「幫我查〈問題〉」→ 目前對話（[hasCurrent] 才成立，天氣、行程這類手機上的查詢不搶）
+ * - 「問一下鍵盤〈問題〉」「問鍵盤那個對話〈問題〉」→ 〈名稱〉必須是目前對話的標題或暱稱（[knownNames]），
+ *   或明講「對話／視窗／專案」；只靠停頓切開的（「問一下老婆，晚餐吃什麼」）不算。
+ */
+object SessionBridgeAsk {
+    /** [target] 空字串＝目前對話；[question] 保留原話（去掉開頭停頓） */
+    data class Ask(val target: String, val question: String)
+
+    private const val P = "\\s，。、！？!?,.；;：:～~…\\-"
+    private val lead = Regex("^[$P]+")
+    private val polite = Regex("^(?:請你|請|麻煩你|麻煩|嘿|欸|喂)?(?:幫我|替我)?")
+    /** 「問它」「問問它」「問一下它」「去問它」 */
+    private val askIt = Regex("^(?:去)?(?:問一下|問問|問)(?:它|這個對話)(?:一下)?(?:說|看看|看)?(.*)$", RegexOption.DOT_MATCHES_ALL)
+    /** 「幫我查」：polite 已經吃掉「幫我」，所以這裡看原句開頭 */
+    private val lookUp = Regex("^(?:請你|請|麻煩你|麻煩)?(?:幫我|替我)(?:查一下|查查|查)(.*)$", RegexOption.DOT_MATCHES_ALL)
+    /** 「問一下〈名稱〉…」「問〈名稱〉…」 */
+    private val askNamed = Regex("^(?:去)?(?:問一下|問問|問)(.+)$", RegexOption.DOT_MATCHES_ALL)
+    /** 名稱後面明講的「那個對話／對話／視窗／專案」 */
+    private val namedMarker = Regex("^(.+?)(?:那一?個)?(?:的)?(?:對話視窗|對話|視窗|專案)(?:裡|裡面)?(?:的)?(.*)$", RegexOption.DOT_MATCHES_ALL)
+    /** 「幫我查」後面是手機上的查詢（天氣、行程、交通、股價…）就不搶 */
+    private val phoneTopic = Regex(
+        "天氣|氣溫|下雨|颱風|空氣|行程|行事曆|鬧鐘|計時|電量|電池|交通|路況|塞車|公車|捷運|火車|高鐵|航班|班機|" +
+            "股票|股價|股市|匯率|新聞|地址|電話|附近|餐廳|怎麼去|營業|翻譯|單字|英文|意思|派工|工單|待辦|包裹|訂單|外送|比賽|音量|網路",
+    )
+    private const val MIN_QUESTION = 2
+
+    /**
+     * 是問電腦的固定句型就回 [Ask]，不是回 null。純函式。
+     * [hasCurrent] 有有效的目前對話（30 分鐘內切換或問過狀況）；[knownNames] 目前對話的標題與暱稱。
+     */
+    fun parse(utterance: String, hasCurrent: Boolean, knownNames: List<String> = emptyList()): Ask? {
+        val raw = utterance.trim().replace(lead, "")
+        if (raw.isEmpty() || DispatchTrigger.parse(raw) != null) return null
+        if (hasCurrent) {
+            lookUp.matchEntire(raw)?.let { m ->
+                val q = question(m.groupValues[1]) ?: return null
+                if (phoneTopic.containsMatchIn(q)) return null
+                return Ask("", q)
+            }
+        }
+        val t = raw.replace(polite, "").replace(lead, "")
+        askIt.matchEntire(t)?.let { m ->
+            if (!hasCurrent) return null
+            return question(m.groupValues[1])?.let { Ask("", it) }
+        }
+        val m = askNamed.matchEntire(t) ?: return null
+        val body = m.groupValues[1].replace(lead, "")
+        // 名稱是目前對話的標題或暱稱：直接切（不用停頓）；最長的先比
+        if (hasCurrent) {
+            val nb = SessionBridgeTrigger.normalize(body)
+            knownNames.map { it.trim() }.filter { it.length >= 2 }.sortedByDescending { it.length }.forEach { name ->
+                val nn = SessionBridgeTrigger.normalize(name)
+                if (nn.isNotEmpty() && nb.startsWith(nn)) {
+                    val rest = cutAfter(body, nn) ?: return@forEach
+                    val rest2 = rest.replace(Regex("^(?:那一?個)?(?:的)?(?:對話視窗|對話|視窗|專案)?(?:裡|裡面)?(?:的)?"), "")
+                    return question(rest2)?.let { Ask("", it) }
+                }
+            }
+        }
+        // 明講「對話／視窗／專案」的名稱
+        val mk = namedMarker.matchEntire(body) ?: return null
+        val name = mk.groupValues[1].replace(Regex("[$P]"), "")
+        if (name.isEmpty() || name.length > 15) return null
+        val target = SessionBridgeTrigger.keyword(SessionBridgeTrigger.normalize(name), strict = true) ?: return null
+        if (target in setOf("它", "他", "她", "這個", "那個")) return null
+        val q = question(mk.groupValues[2]) ?: return null
+        return Ask(target, q)
+    }
+
+    /** 原句 [body] 去掉開頭正規化後等於 [nn] 的那一段（中間可能夾空白或標點），回剩下的部分 */
+    private fun cutAfter(body: String, nn: String): String? {
+        var i = 0
+        var matched = 0
+        while (i < body.length && matched < nn.length) {
+            val c = body[i]
+            if (SessionBridgeTrigger.normalize(c.toString()).isEmpty()) { i++; continue }
+            if (c.lowercaseChar() != nn[matched]) return null
+            matched++
+            i++
+        }
+        return if (matched == nn.length) body.substring(i) else null
+    }
+
+    private fun question(raw: String): String? {
+        val q = raw.replace(lead, "").trim()
+        if (SessionBridgeTrigger.normalize(q).length < MIN_QUESTION || q.length > SessionBridgeTrigger.MAX_MESSAGE) return null
+        return q
     }
 }

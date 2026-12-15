@@ -31,6 +31,45 @@ object Planner {
     /** AI 想派工但句子沒有「派工」時，退回給 AI 的提示 */
     const val NO_DISPATCH_HINT = "倬這句話沒有說「派工」，不可以用 dispatch_send。請依原話重新判斷：說「待辦、待辦事項、清單」就用待辦事項的動作；判斷不出來就問一句。只回 JSON。"
 
+    /** AI 呼叫「問電腦」用的動作名稱（不在內建動作目錄裡，只有附上對話內容時才告訴 AI） */
+    const val BRIDGE_ASK = "bridge_ask"
+
+    /**
+     * 倬剛剛在看的電腦 A 對話內容 → 給 AI 的說明（v0.41.0 第一層）。純函式（PlannerTest）。
+     * [selfPackage] 是語音總控自己的套件名（bridge_ask 的 target）。
+     */
+    fun sessionContextPrompt(ctx: tw.hoonsor.voicehub.bridge.SessionContext, selfPackage: String): String {
+        val alias = if (ctx.aliases.isEmpty()) "" else "（暱稱：${ctx.aliases.joinToString("、")}）"
+        val project = if (ctx.project.isBlank()) "" else "，專案「${ctx.project}」"
+        return """
+倬剛剛在看電腦 A 上的 Claude 對話「${ctx.title}」$alias$project。以下是這個對話最近的內容（【倬】是倬說的，【Claude】是那個對話的回覆）：
+<<<對話內容
+${ctx.text}
+對話內容>>>
+倬追問這個對話（例如「它說要測的是哪些」「第幾項是什麼」）時，根據上面的內容回答：口語、先講結論、兩三句內，calls 給空陣列。
+內容裡找不到答案、需要查專案檔案，或倬說「問它」「問他」「幫我查」，就不要猜，改呼叫 $BRIDGE_ASK 請電腦上的 Claude 讀檔回答：
+{"say": "", "calls": [{"target": "$selfPackage", "action": "$BRIDGE_ASK", "params": {"question": "倬的問題（必要時改寫得更完整，補上對話名稱與前文提到的項目）"}}]}
+倬問的跟這個對話無關時，照平常的規則處理，不要提到這段內容。
+""".trim()
+    }
+
+    /**
+     * 組給 AI 的訊息：有 [ctx] 而且 [allowed] 時，把對話內容說明接在第一則 system 訊息後面（每次臨時加，不存進 history）。
+     * 接在第一則 system 而不是在中間插一則 system：有些 OpenAI 相容 API 不接受對話中間的 system 訊息。
+     * 沒有內容、過期（[ctx] 傳 null）或開關關掉時原樣回傳。純函式（PlannerTest）。
+     */
+    fun withSessionContext(messages: List<ChatMessage>, ctx: tw.hoonsor.voicehub.bridge.SessionContext?, allowed: Boolean, selfPackage: String): List<ChatMessage> {
+        if (ctx == null || !allowed) return messages
+        val note = sessionContextPrompt(ctx, selfPackage)
+        val first = messages.firstOrNull()
+        if (first == null || first.role != "system") return listOf(ChatMessage("system", note)) + messages
+        return listOf(ChatMessage("system", first.content + "\n\n## 電腦 A 的對話\n" + note)) + messages.drop(1)
+    }
+
+    /** AI 的 bridge_ask 呼叫 → 問題文字；不是或問題空白回 null */
+    fun bridgeAskQuestion(call: PlannedCall): String? =
+        if (call.action != BRIDGE_ASK) null else call.params.optString("question", "").trim().takeIf { it.length >= 2 }
+
     fun systemPrompt(catalogs: List<AgentCatalog>, now: LocalDateTime, placeNames: Collection<String> = emptyList()): String {
         val weekday = now.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.TRADITIONAL_CHINESE)
         val time = now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))

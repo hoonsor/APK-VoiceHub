@@ -249,6 +249,13 @@ class Settings(context: Context) {
     var bridgeBaseUrl: String
         get() = p.getString("bridgeBaseUrl", DEFAULT_BRIDGE_BASE) ?: DEFAULT_BRIDGE_BASE
         set(v) = p.edit().putString("bridgeBaseUrl", v.trim()).apply()
+    /**
+     * 讓 AI 看電腦對話內容（v0.41.0，預設開）：切換／問狀況後，倬追問時把電腦端附的對話內容交給 AI，
+     * 並讓 AI 能呼叫 bridge_ask 問電腦。關掉時都不給（固定句型「問它…」照常可用，那是電腦上的 Claude 回答）。
+     */
+    var bridgeAiContext: Boolean
+        get() = p.getBoolean("bridgeAiContext", true)
+        set(v) = p.edit().putBoolean("bridgeAiContext", v).apply()
 
     /** 分享畫面上次選的目標（ShareTarget.key） */
     var lastShareTarget: String?

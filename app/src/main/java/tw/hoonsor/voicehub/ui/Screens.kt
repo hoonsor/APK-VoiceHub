@@ -580,7 +580,14 @@ fun SettingsScreen() {
                 }
             }
             ResultText(bridgeMsg.first, bridgeMsg.second)
-            HelpText("說「語音總控現在做到哪」「找一下利姆路的對話」「有幾個對話」。回覆可能有公務內容，一律用手機內建聲音唸，不送任何雲端 AI。輸入後立刻生效。", Modifier.padding(top = 6.dp))
+            Spacer(Modifier.height(8.dp))
+            var bridgeAi by remember { mutableStateOf(s.bridgeAiContext) }
+            ToggleRow(
+                "讓 AI 看電腦對話內容",
+                "切換對話或問狀況後，追問細節時把那個對話最近的內容（電腦端已遮罩身分證、手機、Email、金鑰）交給 AI 回答，答不出來會改問電腦。關掉後 AI 看不到內容；「問它…」照常可用（那是電腦上的 Claude 回答）",
+                bridgeAi,
+            ) { bridgeAi = it; s.bridgeAiContext = it }
+            HelpText("說「語音總控現在做到哪」「找一下利姆路的對話」「有幾個對話」「切換至鍵盤視窗，告訴我目前狀況」「問它第 50 項要測什麼」。回覆一律用手機內建聲音唸。AI 主力或備援是大陸廠牌雲端服務時，不管開關都不給 AI 看內容。輸入後立刻生效。", Modifier.padding(top = 6.dp))
         }
         }
 

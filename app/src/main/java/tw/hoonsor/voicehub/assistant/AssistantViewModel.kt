@@ -167,6 +167,9 @@ class AssistantViewModel : ViewModel() {
 
     fun answerConfirm(yes: Boolean) = submitText(if (yes) "確定" else "取消")
 
+    /** [Orchestrator.Event.Interim] 的過場朗讀 */
+    private var interim: kotlinx.coroutines.Job? = null
+
     private suspend fun process(text: String) {
         add { id -> Msg.User(id, text) }
         _state.update { it.copy(mode = Mode.THINKING, partial = "", level = 0f, confirming = false) }
@@ -180,6 +183,11 @@ class AssistantViewModel : ViewModel() {
                         Msg.Action(id, ev.title, ev.result.ok, if (ev.result.ok) ev.result.summary else ev.result.errorMessage.orEmpty())
                     }
                     is Orchestrator.Event.Notice -> add { id -> Msg.Note(id, ev.text) }
+                    is Orchestrator.Event.Interim -> {
+                        add { id -> Msg.Bot(id, ev.text) }
+                        // 過場只用手機內建聲音唸、不等唸完（等電腦回答的同時唸）；最後的回覆會等它唸完
+                        if (settings.ttsEnabled) interim = viewModelScope.launch { Graph.speaker.speak(ev.text, settings.speechRate, allowCloud = false) }
+                    }
                 }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -195,6 +203,8 @@ class AssistantViewModel : ViewModel() {
             return
         }
 
+        interim?.join()
+        interim = null
         if (settings.ttsEnabled) {
             _state.update { it.copy(mode = Mode.SPEAKING) }
             Graph.speaker.speak(reply.text, settings.speechRate, allowCloud = !reply.localOnly && (!reply.private || settings.briefCloudVoice))

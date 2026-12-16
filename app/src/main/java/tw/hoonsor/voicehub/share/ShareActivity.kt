@@ -45,7 +45,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import tw.hoonsor.log.HLog
 import tw.hoonsor.voicehub.Graph
+import tw.hoonsor.voicehub.dispatch.DispatchOutcome
 import tw.hoonsor.voicehub.ui.Card
 import tw.hoonsor.voicehub.ui.ChipRow
 import tw.hoonsor.voicehub.ui.Field
@@ -58,6 +60,7 @@ import tw.hoonsor.voicehub.ui.theme.VoiceHubTheme
  * 系統分享選單的入口「分享給專案學習」：相簿、截圖、YouTube 等分享圖片或連結到這裡，
  * 選要給哪個專案學（海報 65 號、影片 69 號、遊戲美術 98 號），傳到電腦 A。
  * 「不含個資、公務內容」預設不勾：沒勾的只存在 A 電腦，要倬放行後才會交給 Claude。
+ * 連結另有「學習（重現）」：組成【重現】學習單走語音派工（POST /api/voice），電腦 A 開重現對話（ReproduceRequest）。
  */
 class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,7 +77,9 @@ class ShareActivity : ComponentActivity() {
         val first = ShareTarget.default(isLink = link != null, last = Graph.settings.lastShareTarget)
         setContent {
             VoiceHubTheme {
-                ShareSheet(uris, link, title, first, onCancel = { finish() }) { target, note, safe -> send(uris, link, text, target, note, safe) }
+                ShareSheet(uris, link, title, first, onCancel = { finish() }) { target, note, safe, subscribe ->
+                    if (target.viaDispatch && link != null) sendReproduce(link, note, subscribe) else send(uris, link, text, target, note, safe)
+                }
             }
         }
     }
@@ -103,6 +108,25 @@ class ShareActivity : ComponentActivity() {
         }
     }
 
+    /** 學習（重現）：重用語音派工的送出＋離線暫存＋自動補送（DispatchService），不另寫 HTTP */
+    private fun sendReproduce(link: String, note: String, subscribe: Boolean) {
+        val app = applicationContext
+        Graph.settings.lastShareTarget = ShareTarget.REPRODUCE.key
+        val payload = ReproduceRequest.text(link, subscribe, note)
+        Graph.appScope.launch {
+            finish()
+            val (outcome, _) = runCatching { Graph.dispatch.submit(payload) }
+                .getOrElse { DispatchOutcome.Rejected(it.message ?: it.javaClass.simpleName) to null }
+            val msg = when (outcome) {
+                is DispatchOutcome.Sent -> ReproduceRequest.sentToast(outcome.ticketId, outcome.message)
+                is DispatchOutcome.Offline -> ReproduceRequest.OFFLINE_TOAST
+                is DispatchOutcome.Rejected -> "學習單被拒收：" + outcome.error
+            }
+            HLog.i(TAG, "學習單：" + outcome.javaClass.simpleName)
+            Toast.makeText(app, msg, Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun sharedUris(intent: Intent): List<Uri> = when (intent.action) {
         Intent.ACTION_SEND -> listOfNotNull(extra(intent))
         Intent.ACTION_SEND_MULTIPLE -> extras(intent)
@@ -119,6 +143,7 @@ class ShareActivity : ComponentActivity() {
 
     private companion object {
         const val MAX_IMAGES = 10
+        const val TAG = "Share"
     }
 }
 
@@ -129,11 +154,12 @@ private fun ShareSheet(
     title: String,
     first: ShareTarget,
     onCancel: () -> Unit,
-    onSend: (ShareTarget, String, Boolean) -> Unit,
+    onSend: (target: ShareTarget, note: String, safe: Boolean, subscribe: Boolean) -> Unit,
 ) {
     var target by remember { mutableStateOf(first) }
     var note by remember { mutableStateOf("") }
     var safe by remember { mutableStateOf(link != null) }   // 公開網址沒有個資疑慮，預設打開；圖片預設關
+    var subscribe by remember { mutableStateOf(link != null && ReproduceRequest.canSubscribe(link)) }   // YouTube 預設勾
     var sending by remember { mutableStateOf(false) }
     val choices = ShareTarget.entries.filter { if (link != null) it.links else it.images }
     Box(Modifier.fillMaxSize().background(C.bg.copy(alpha = .6f)).clickable(onClick = onCancel), contentAlignment = Alignment.BottomCenter) {
@@ -155,16 +181,26 @@ private fun ShareSheet(
                 Spacer(Modifier.height(6.dp))
                 ChipRow(choices.map { it.key to it.label }, target.key) { k -> ShareTarget.of(k)?.let { target = it } }
                 Spacer(Modifier.height(10.dp))
-                Field("喜歡它哪裡？（可不填）", note, { note = it.take(500) }, placeholder = hint(target))
-                Spacer(Modifier.height(6.dp))
-                ToggleRow("確認不含個資、公務內容", "打開才會交給 Claude 分析。沒打開只存在電腦，要放行後才會學。", safe) { safe = it }
+                if (target == ShareTarget.REPRODUCE) {
+                    // 公開網址，不需要「不含個資」勾選；訂閱只對 YouTube 有意義，其他網址隱藏且視為否
+                    if (link != null && ReproduceRequest.canSubscribe(link)) {
+                        ToggleRow("同時把這個頻道加進新知雷達訂閱", "之後這個頻道的新影片會變成新知卡片（不會自動重現）。", subscribe) { subscribe = it }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    Field("補充說明（可不填）", note, { note = it.take(500) }, placeholder = hint(target))
+                    Text("電腦 A 會開一個重現對話（等同 #重現 網址），補充會接在指令後面。", color = C.muted, style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Field("喜歡它哪裡？（可不填）", note, { note = it.take(500) }, placeholder = hint(target))
+                    Spacer(Modifier.height(6.dp))
+                    ToggleRow("確認不含個資、公務內容", "打開才會交給 Claude 分析。沒打開只存在電腦，要放行後才會學。", safe) { safe = it }
+                }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlineButton("取消", onClick = onCancel)
-                    OutlineButton(if (sending) "傳送中…" else "傳給${target.label}", primary = true) {
+                    OutlineButton(if (sending) "傳送中…" else if (target.viaDispatch) "送出學習單" else "傳給${target.label}", primary = true) {
                         if (!sending) {
                             sending = true
-                            onSend(target, note.trim(), safe)
+                            onSend(target, note.trim(), safe, subscribe)
                         }
                     }
                 }
@@ -177,6 +213,7 @@ private fun hint(t: ShareTarget) = when (t) {
     ShareTarget.POSTER -> "例如：學它的配色和大標題"
     ShareTarget.VIDEO -> "例如：開場很吸引人、講解節奏剛好"
     ShareTarget.GAME_ART -> "例如：角色的粗外框和低彩度配色"
+    ShareTarget.REPRODUCE -> "例如：只分析、只學角色動作"
 }
 
 @Composable

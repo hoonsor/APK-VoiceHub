@@ -47,19 +47,21 @@ object UploadPolicy {
 /**
  * 分享目標（跟 101 號喜好收件匣 targets.py 一致，改了兩邊一起改）。
  * 海報的圖片照舊直接傳 65 號閘道（既有反推流程）；其他送 101 號收件匣 /api/share。
+ * 例外：學習（重現）不進喜好收件匣，走語音派工的 /api/voice（[viaDispatch]，見 ReproduceRequest）。
  */
-enum class ShareTarget(val key: String, val label: String, val images: Boolean, val links: Boolean) {
+enum class ShareTarget(val key: String, val label: String, val images: Boolean, val links: Boolean, val viaDispatch: Boolean = false) {
     POSTER("poster", "海報", images = true, links = false),
     VIDEO("video", "影片", images = true, links = true),
-    GAME_ART("game-art", "遊戲美術", images = true, links = true);
+    GAME_ART("game-art", "遊戲美術", images = true, links = true),
+    REPRODUCE("reproduce", "學習（重現）", images = false, links = true, viaDispatch = true);
 
     companion object {
         fun of(key: String?) = entries.firstOrNull { it.key == key }
 
-        /** 分享畫面預設選哪個：連結預設影片（YouTube 最常見）；圖片沿用上次選的 */
+        /** 分享畫面預設選哪個：連結預設影片（YouTube 最常見）；圖片沿用上次選的（只收連結的目標不算） */
         fun default(isLink: Boolean, last: String?): ShareTarget {
             val t = of(last)
-            return if (isLink) (t?.takeIf { it.links } ?: VIDEO) else (t ?: POSTER)
+            return if (isLink) (t?.takeIf { it.links } ?: VIDEO) else (t?.takeIf { it.images } ?: POSTER)
         }
     }
 }

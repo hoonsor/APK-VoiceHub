@@ -133,9 +133,6 @@ internal object RecordingIndicator {
             belowStatusBar = false,
             height = if (st.heightDp > 0) dp(st.heightDp.toFloat()) else 0,
         )
-        val top = RecordingIndicatorLogic.top(
-            f.top, probe.statusH, CommandCapsule.visibleCount > 0, dp(RecordingIndicatorLogic.BELOW_STATUS_DP),
-        )
         val keys = entries.keys.filter { capsules.containsKey(it) }
         val widths = keys.map { capsules[it]!!.widthFor(f.height) }
         val lefts = RecordingIndicatorLogic.lefts(
@@ -143,8 +140,13 @@ internal object RecordingIndicator {
             probe.hole?.left, dp(RecordingIndicatorLogic.HOLE_MARGIN_DP), dp(RecordingIndicatorLogic.STACK_GAP_DP),
         )
         var ok = true
+        val cmdSpan = if (CommandCapsule.visibleCount > 0) CommandCapsule.span else null
         keys.forEachIndexed { i, k ->
             val cap = capsules[k]!!
+            val top = RecordingIndicatorLogic.top(
+                f.top, probe.statusH, dp(RecordingIndicatorLogic.BELOW_STATUS_DP),
+                lefts[i], widths[i], cmdSpan, dp(RecordingIndicatorLogic.STACK_GAP_DP),
+            )
             if (k == addFor && !cap.isAdded) ok = cap.add(lefts[i], top, f.height)
             else cap.place(lefts[i], top, f.height)
         }

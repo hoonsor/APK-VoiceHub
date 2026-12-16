@@ -265,6 +265,7 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
         wm = null
         if (wasShown) {
             visibleCount = (visibleCount - 1).coerceAtLeast(0)
+            if (visibleCount == 0) span = null
             onVisibilityChanged?.invoke()
         }
     }
@@ -369,6 +370,7 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
         capsuleView = view
         capsuleLp = lp
         view.syncFrame()
+        setSpan(lp.x, winW)
         visibleCount++
         onVisibilityChanged?.invoke()
         return true
@@ -421,6 +423,7 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
         lp.x = CapsuleGeometry.windowX(f.centerX + shift, winW, screenW)
         runCatching { wm?.updateViewLayout(v, lp) }
         v.invalidate()
+        setSpan(lp.x, winW)
     }
 
     // ───────────────────────── 狀態 → 外觀 ─────────────────────────
@@ -1012,6 +1015,19 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
          */
         var visibleCount = 0
             private set
+        /**
+         * 指令膠囊目前在螢幕上占的水平範圍（像素，左緣到右緣）；沒顯示時 null。
+         * 錄音膠囊只有和這段重疊時才讓位到狀態列下方（v0.43.1：倬的錄音膠囊在左邊、指令膠囊在中間，不重疊就該同高）。
+         */
+        var span: IntRange? = null
+            private set
+
+        private fun setSpan(left: Int, width: Int) {
+            val s = left until left + width
+            if (s == span) return
+            span = s
+            onVisibilityChanged?.invoke()
+        }
         /** 指令膠囊出現或收起時通知（主執行緒）；錄音膠囊用來立刻換位置 */
         var onVisibilityChanged: (() -> Unit)? = null
         private const val MAX_WIDTH_RATIO = 0.75f

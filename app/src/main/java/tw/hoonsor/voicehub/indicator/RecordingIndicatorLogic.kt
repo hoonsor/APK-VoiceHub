@@ -99,10 +99,17 @@ internal object RecordingIndicatorLogic {
 
     /**
      * 膠囊上緣：平常用指令膠囊的同一個 frame top（和鏡頭孔同高）；
-     * 指令膠囊顯示中就放到狀態列正下方，避免重疊。
+     * 指令膠囊顯示中「而且水平上和這顆錄音膠囊重疊（含 [marginPx] 間距）」才放到狀態列正下方。
+     * [commandSpan] 為 null＝指令膠囊沒顯示。
      */
-    fun top(frameTop: Int, statusH: Int, commandCapsuleVisible: Boolean, belowGapPx: Int): Int =
-        if (commandCapsuleVisible) statusH + belowGapPx else frameTop
+    fun top(
+        frameTop: Int, statusH: Int, belowGapPx: Int,
+        left: Int, width: Int, commandSpan: IntRange?, marginPx: Int,
+    ): Int {
+        val s = commandSpan ?: return frameTop
+        val overlap = left < s.last + 1 + marginPx && left + width + marginPx > s.first
+        return if (overlap) statusH + belowGapPx else frameTop
+    }
 
     /**
      * 各膠囊的視窗左緣（像素）。[widths] 與 [offsetsDp] 一一對應（依開始順序排好）。

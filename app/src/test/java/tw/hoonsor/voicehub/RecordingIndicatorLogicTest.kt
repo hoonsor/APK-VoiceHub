@@ -76,9 +76,17 @@ class RecordingIndicatorLogicTest {
     }
 
     // ── 位置 ──
-    @Test fun topUsesFrameUnlessCommandCapsuleShown() {
-        assertEquals(12, L.top(frameTop = 12, statusH = 80, commandCapsuleVisible = false, belowGapPx = 6))
-        assertEquals(86, L.top(frameTop = 12, statusH = 80, commandCapsuleVisible = true, belowGapPx = 6))
+    @Test fun topUsesFrameUnlessCommandCapsuleOverlaps() {
+        // 指令膠囊沒顯示：和鏡頭同高
+        assertEquals(12, L.top(12, 80, 6, left = 30, width = 200, commandSpan = null, marginPx = 8))
+        // 指令膠囊在中間（400..700）、錄音膠囊在左邊（30..230）：不重疊，維持同高（倬 2026-12-17 回報）
+        assertEquals(12, L.top(12, 80, 6, left = 30, width = 200, commandSpan = 400..700, marginPx = 8))
+        // 重疊：讓位到狀態列下方
+        assertEquals(86, L.top(12, 80, 6, left = 300, width = 200, commandSpan = 400..700, marginPx = 8))
+        // 只差間距以內也算重疊（右緣 395＋8 > 400）
+        assertEquals(86, L.top(12, 80, 6, left = 195, width = 200, commandSpan = 400..700, marginPx = 8))
+        // 在指令膠囊右邊
+        assertEquals(12, L.top(12, 80, 6, left = 720, width = 200, commandSpan = 400..700, marginPx = 8))
     }
 
     @Test fun autoLeftOfHole() {

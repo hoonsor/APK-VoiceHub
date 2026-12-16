@@ -106,3 +106,50 @@
 - 2026-12-06：參數可加選填的 `x-options`（可選值從哪個清單動作讀）；沒加時大腦依命名慣例找 `*_list`。api 仍是 1
 - 2026-10-18：新增「使用說明書必須收錄每個 APP 與動作」規則（第 2 節第 9 步、第 6、7 節）與每日收錄檢查；協定本身不變（仍是 api 1）
 - 2026-10-17 api 1／SDK 1：初版；加入 deprecated、相容規則、撰寫指南、相容檢查工具
+
+## 附錄 A：錄音指示廣播（語音總控替其他 APP 畫錄音膠囊）
+
+不屬於 Agent API（不走 ContentProvider、api 版本不變），是語音總控額外開的一個有序廣播。
+用途：一般 APP 只能用 TYPE_APPLICATION_OVERLAY，錄音膠囊一定被狀態列圖示蓋住；語音總控有無障礙服務，
+可以用 TYPE_ACCESSIBILITY_OVERLAY 把膠囊畫在和鏡頭孔同高、蓋在狀態列上面（和指令模式膠囊同一個高度）。
+第一個使用者：靈感筆記（tw.hoonsor.ideanote／.lab）錄訪談時。語音總控 v0.43.0 起支援。
+
+**送法**
+- action：`tw.hoonsor.action.RECORDING_INDICATOR`
+- `sendOrderedBroadcast`，明確指定 package：`tw.hoonsor.voicehub` 或 `tw.hoonsor.voicehub.lab`
+- 語音總控的接收器 exported，`android:permission="tw.hoonsor.permission.AGENT"`（signature）：只有同一把簽章的 APP 送得進來
+
+**extras**
+| key | 型別 | 說明 |
+|---|---|---|
+| `state` | String | `start`、`heartbeat`、`stop` |
+| `source` | String | 送出者套件名；同一時間可有多個來源，以它當 key，每個來源一顆膠囊 |
+| `label` | String | 短字（例如「訪談」）；不顯示，當無障礙描述 |
+| `startedAt` | Long | 錄音開始的 `System.currentTimeMillis()`；膠囊自己算經過時間，每秒更新，顯示 m:ss（滿一小時 h:mm:ss） |
+| `offsetDp` | Int | 膠囊左緣離螢幕左邊的 dp；`-1`＝自動（鏡頭孔左邊，膠囊右緣離孔左緣 6dp；沒有孔就以螢幕寬 1/4 處置中） |
+| `paused` | Boolean | 選填，預設 false。true 時時間停住、紅點改成不閃的灰點、音波條停住 |
+| `elapsedMs` | Long | 選填。有給就以它為準：顯示時間＝收到時的 elapsedMs＋（沒暫停的話）收到後經過的毫秒；沒給才用 startedAt 算 |
+
+數字欄位用 Int 或 Long 放都收。`paused`、`elapsedMs` 是後加的選填欄位，舊送法照樣能用。
+
+**回覆（resultCode，onReceive 回傳前決定）**
+- `1`：語音總控有畫（或已收起）
+- `0`：畫不了 → 送出者自己畫。情況：無障礙服務沒開、加視窗失敗（之後 30 秒內同一來源都回 0，再重試）、格式不對（state 不認得或沒有 source）
+- `stop` 一律回 1
+- 語音總控沒安裝、或簽章不同送不進來時，對方收到的是自己送出時的初始 resultCode：**送出端初始碼請設 0**
+
+**時序**
+- 送出端每 10 秒送一次 heartbeat；暫停／繼續時立刻送一次 heartbeat
+- 某來源 35 秒沒有任何訊息 → 語音總控自動收起它的膠囊（送出端被殺掉時的保險）
+- heartbeat 時膠囊不存在（例如語音總控剛被重啟）→ 當 start 處理、補畫
+- 無障礙服務中途被關掉：膠囊跟著消失，下一次 heartbeat 回 0，送出端最慢 10 秒內接手自己畫
+
+**外觀與位置（語音總控這邊的行為，送出端不用管）**
+- 垂直：和指令膠囊一樣，中心在鏡頭孔中心高度（沒有孔就狀態列一半），高度與設定頁的上下微調共用指令膠囊的設定
+- 指令模式膠囊正在顯示時，錄音膠囊改放狀態列正下方（上緣＝狀態列高度＋2dp），指令膠囊收起後立刻回原位
+- 多個來源都用自動位置時，後開始的依序往左排，不疊在一起
+- 不攔觸控、不搶焦點；鎖定畫面也顯示
+- 偵測紀錄只記：哪個來源 start／stop／暫停／繼續、逾時收起、畫不了的原因；廣播裡沒有錄音內容，也不記
+
+**變更紀錄**
+- 2026-12-16（語音總控 v0.43.0）：初版，含選填的 `paused`、`elapsedMs`

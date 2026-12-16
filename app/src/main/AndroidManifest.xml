@@ -228,6 +228,17 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/volume_accessibility" />
         </service>
+        <!-- 錄音指示（v0.43.0）：替靈感筆記等 Hoonsor APP 在鏡頭孔高度畫錄音膠囊。
+             有序廣播，回覆碼 1＝語音總控有畫、0＝畫不了（對方自己畫）。契約見 docs/AGENT_PROTOCOL.md 附錄 -->
+        <receiver
+            android:name=".indicator.RecordingIndicatorReceiver"
+            android:exported="true"
+            android:permission="tw.hoonsor.permission.AGENT">
+            <intent-filter>
+                <action android:name="tw.hoonsor.action.RECORDING_INDICATOR" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".assistant.VolumeGestureBootReceiver"
             android:exported="false">

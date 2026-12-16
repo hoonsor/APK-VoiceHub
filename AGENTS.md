@@ -45,6 +45,9 @@ app/src/main/java/tw/hoonsor/voicehub/
 ├─ command/               指令模式（F32）：CommandService（麥克風前台服務＋VAD 切句＋轉文字）、CommandBubble（浮動圓點）、
 │                         CommandMode（開關、快速設定磚、透明跳板 CommandToggleActivity）、CommandRules（純邏輯）、
 │                         ZhConvert（簡轉繁，assets/s2t.txt）、OfflineAsr（lab：sherpa-onnx 串流 CTC；prod：空殼）
+├─ indicator/             錄音指示（v0.43.0）：RecordingIndicatorReceiver（有序廣播 tw.hoonsor.action.RECORDING_INDICATOR）、
+│                         RecordingIndicator（每個來源一顆膠囊、逾時、讓位指令膠囊）、RecordingCapsule（無障礙疊加層 View）、
+│                         RecordingIndicatorLogic（純邏輯，RecordingIndicatorLogicTest）；契約見 docs/AGENT_PROTOCOL.md 附錄 A
 ├─ dispatch/              語音派工：DispatchTrigger（觸發詞）、DispatchClient（HTTP）、DispatchQueue（離線暫存）、DispatchService
 ├─ data/                  Settings、KeyVault
 ├─ manual/                Manual：說明書解析、搜尋、依手機實際偵測結果判斷「可用／規劃中／未安裝」（純邏輯，ManualTest）
@@ -84,6 +87,7 @@ docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直�
 - **派工不經 AI**：規格（40-利姆路 `raphael-dispatch/docs/voice-dispatch-api.md`）要求原話直送、伺服器 message 直接唸
 - **派工連不上不立即重送，只暫存**：規格要求失敗自動重送不超過 1 次以免重複開單；補送時機＝打開對話畫面、下一次派工成功、健康檢查頁按「立即補送」
 - **大腦也宣告 `tw.hoonsor.permission.AGENT`**：先裝大腦、後裝其他 APP 時，signature 權限才拿得到（所有 APP 必須同一把簽章）
+- **錄音膠囊由語音總控代畫、獨立 package `indicator/`**（v0.43.0）：一般 APP 的上層視窗蓋不住狀態列，只有無障礙疊加層可以；它不是指令模式的一部分（沒有收音、狀態機、觸控），放進 `command/` 會混在一起，只共用 `command/CapsuleScreen`（找鏡頭孔）與 `CapsuleGeometry.frame`（垂直位置）
 - **LAB 版可用 adb 注入文字**（`--es text "…"`）：方便自動化測試整條流程；正式版關閉
 
 ## Log（android-logkit）

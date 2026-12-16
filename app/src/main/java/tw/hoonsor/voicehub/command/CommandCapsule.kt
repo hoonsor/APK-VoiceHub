@@ -26,7 +26,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
@@ -259,10 +258,15 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
         widthAnim?.removeAllListeners(); widthAnim?.cancel(); widthAnim = null
         handler.removeCallbacks(hideCardRunnable)
         hideCard()
+        val wasShown = capsuleView != null
         capsuleView?.let { v -> runCatching { wm?.removeView(v) } }
         capsuleView = null
         capsuleLp = null
         wm = null
+        if (wasShown) {
+            visibleCount = (visibleCount - 1).coerceAtLeast(0)
+            onVisibilityChanged?.invoke()
+        }
     }
 
     override fun setState(state: BubbleState) {
@@ -365,34 +369,22 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
         capsuleView = view
         capsuleLp = lp
         view.syncFrame()
+        visibleCount++
+        onVisibilityChanged?.invoke()
         return true
     }
 
     private fun computeFrame(w: WindowManager): CapsuleGeometry.Frame {
         style = CapsuleStyle.load(prefs)
-        val metrics = w.currentWindowMetrics
-        val insets = metrics.windowInsets
-        screenW = metrics.bounds.width()
-        val statusH = insets.getInsets(WindowInsets.Type.statusBars()).top.takeIf { it > 0 } ?: dp(24f).roundToInt()
-        val cut = insets.displayCutout
-        // Android 12 起有鏡頭孔的實際形狀，比 boundingRects（常從螢幕頂端算起）準
-        val pathBox = if (android.os.Build.VERSION.SDK_INT >= 31) cut?.cutoutPath?.let { path ->
-            val r = android.graphics.RectF(); path.computeBounds(r, true)
-            CapsuleGeometry.Box(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt()).takeIf { it.width > 0 && it.height > 0 }
-        } else null
-        val raw = cut?.boundingRects.orEmpty().map { CapsuleGeometry.Box(it.left, it.top, it.right, it.bottom) }
-        val rects = if (pathBox != null && raw.size <= 1) listOf(pathBox) else raw.map { CapsuleGeometry.normalizeHole(it) }
+        // 螢幕寬、狀態列高、鏡頭孔：和錄音膠囊共用 CapsuleScreen（v0.43.0 抽出，邏輯不變）
+        val probe = CapsuleScreen.probe(w, density)
+        screenW = probe.screenW
+        val statusH = probe.statusH
         if (!holeLogged) {
             holeLogged = true
-            tw.hoonsor.log.HLog.i("指令膠囊", "螢幕寬 $screenW、狀態列 $statusH、密度 $density；鏡頭孔 rects=$raw、形狀=$pathBox → 採用 $rects")
+            tw.hoonsor.log.HLog.i("指令膠囊", "螢幕寬 $screenW、狀態列 $statusH、密度 $density；鏡頭孔 rects=${probe.raw}、形狀=${probe.pathBox} → 採用 ${probe.rects}")
         }
-        // 只把「靠近水平中央的小孔」當鏡頭孔（Reno 14F 是正中間的打孔）；角落或很大的瀏海（模擬器的 hole 模擬是左上角 136px）
-        // 照著包會跑出螢幕或變很高，這時改用「螢幕中央、狀態列中線」
-        val small = dp(60f)
-        val hole = CapsuleGeometry.pickHole(
-            rects.filter { it.width <= small && it.height <= small && abs(it.centerX - screenW / 2f) <= screenW * 0.2f },
-            screenW, max(statusH, dp(48f).roundToInt()),
-        )
+        val hole = probe.hole
         val holeGapPad = dp(4f).roundToInt()
         autoGapDp = hole?.let { ((it.width + 2 * holeGapPad) / density).roundToInt() } ?: 0
         return CapsuleGeometry.frame(
@@ -1012,7 +1004,16 @@ class CommandCapsule(private val ctx: Context, private val onClose: () -> Unit) 
     }
 
     companion object {
-        private const val MIN_H_DP = 22f
+        /** 膠囊最小高度（dp）；錄音膠囊（indicator/RecordingCapsule）也用同一個值 */
+        internal const val MIN_H_DP = 22f
+        /**
+         * 目前畫在螢幕上的指令膠囊數量（指令模式＋設定頁預覽）。主執行緒讀寫。
+         * 錄音膠囊用它判斷要不要讓位到狀態列下方。
+         */
+        var visibleCount = 0
+            private set
+        /** 指令膠囊出現或收起時通知（主執行緒）；錄音膠囊用來立刻換位置 */
+        var onVisibilityChanged: (() -> Unit)? = null
         private const val MAX_WIDTH_RATIO = 0.75f
         private const val EDGE_MARGIN_DP = 14f
         /** 長結果：先停 0.8 秒再捲，每秒 45dp，捲完停 1.5 秒 */

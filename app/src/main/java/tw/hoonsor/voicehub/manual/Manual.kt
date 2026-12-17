@@ -183,7 +183,8 @@ object Manual {
         fun uncovered(doc: Document): List<Pair<AgentCatalog, List<String>>> {
             val keys = doc.actionKeys
             return byBase.entries.mapNotNull { (base, c) ->
-                val missing = c.actions.filter { !it.deprecated && ActionKey(base, it.name) !in keys }.map { it.name }
+                // external 動作只給其他 APP（桌面儀表板）呼叫，說明書不收錄
+                val missing = c.actions.filter { it.listed && ActionKey(base, it.name) !in keys }.map { it.name }
                 if (missing.isEmpty()) null else c to missing
             }
         }

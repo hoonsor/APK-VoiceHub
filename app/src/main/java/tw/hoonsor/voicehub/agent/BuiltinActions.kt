@@ -77,6 +77,8 @@ class BuiltinActions(private val context: Context) {
                 "command_mode_off" -> commandMode(false)
                 "command_mode_toggle" -> commandMode(!tw.hoonsor.voicehub.command.CommandMode.on.value)
                 "log_upload" -> logUpload()
+                "overlay_list" -> Overlays.list(Overlays.IDS.map { overlayState(it) })
+                "overlay_set" -> overlaySet(params)
                 else -> AgentResult.fail(AgentApi.NOT_FOUND, "沒有這個動作：$action")
             }
         } catch (e: ActivityNotFoundException) {
@@ -436,6 +438,73 @@ class BuiltinActions(private val context: Context) {
         return if (how == null) AgentResult.fail(AgentApi.UNAVAILABLE, "沒辦法從背景開啟指令模式：請打開語音總控的無障礙服務，或允許「顯示在其他應用程式上層」")
         // leavesApp：在對話裡開啟時，唸完就收起對話視窗，指令模式才會開始聽（對話畫面開著時麥克風讓給對話）
         else AgentResult.ok("已開啟指令模式", JSONObject().put("channel", how).put("leavesApp", true))
+    }
+
+    // ---------- 浮動視窗開關（overlay_list／overlay_set，給桌面儀表板） ----------
+    // 這兩個動作不在主執行緒執行（BuiltinCatalog.OFF_MAIN）：加或移除視窗用 onMain 切過去並等結果
+
+    /** 在主執行緒執行並等結果（最多 [timeoutMs]）；本來就在主執行緒就直接做。逾時回 null */
+    private fun <T> onMain(timeoutMs: Long = 2_000, block: () -> T): T? {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return block()
+        var out: T? = null
+        val latch = java.util.concurrent.CountDownLatch(1)
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            try { out = block() } finally { latch.countDown() }
+        }
+        latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        return out
+    }
+
+    private fun overlayState(id: String): Overlays.State {
+        val canDraw = android.provider.Settings.canDrawOverlays(context)
+        return when (id) {
+            Overlays.PANEL -> Overlays.State(
+                id, tw.hoonsor.voicehub.panel.PanelControl.showing.value, canDraw,
+                if (canDraw) "" else "要允許語音總控「顯示在其他應用程式上層」（系統設定 › 應用程式 › 語音總控）",
+            )
+            else -> {
+                // 指令模式從背景開要經過跳板畫面：無障礙服務或上層視窗權限擇一，另外要麥克風
+                val channel = tw.hoonsor.voicehub.assistant.VolumeAccessibilityService.instance != null || canDraw
+                val mic = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                val reason = listOfNotNull(
+                    if (channel) null else "打開語音總控的無障礙服務，或允許「顯示在其他應用程式上層」",
+                    if (mic) null else "允許語音總控使用麥克風（打開語音總控開一次指令模式會詢問）",
+                ).joinToString("；")
+                Overlays.State(id, tw.hoonsor.voicehub.command.CommandMode.on.value, channel && mic, if (reason.isEmpty()) "" else "要先$reason")
+            }
+        }
+    }
+
+    private fun overlaySet(params: JSONObject): AgentResult {
+        val plan = Overlays.plan(params) { overlayState(it) }
+        if (plan is Overlays.Plan.Done) return plan.result
+        val (id, on) = plan as Overlays.Plan.Change
+        return when (id) {
+            Overlays.PANEL -> {
+                val pc = tw.hoonsor.voicehub.panel.PanelControl
+                // canDraw 已在 plan 檢查過，start 不會跳出授權頁
+                val shown = onMain { if (on) pc.start(context) else pc.stop(context); pc.showing.value } ?: pc.showing.value
+                runCatching { tw.hoonsor.log.HLog.i("Overlay", "其他 APP（儀表板）要求${if (on) "開啟" else "關閉"}按鈕面板，結果：${if (shown) "開著" else "關著"}") }
+                Overlays.changed(id, on, shown)
+            }
+            else -> {
+                val cm = tw.hoonsor.voicehub.command.CommandMode
+                if (!on) {
+                    onMain { cm.stop(context) }
+                    cm.log("其他 APP（儀表板）要求關閉")
+                    return Overlays.changed(id, false, cm.on.value)
+                }
+                val how = onMain { cm.requestOn(context) }
+                cm.log("其他 APP（儀表板）要求開啟（${how ?: "沒有通道"}）")
+                if (how == null) return AgentResult.fail(AgentApi.PERMISSION_DENIED, "沒辦法從背景開啟指令模式：請打開語音總控的無障礙服務，或允許「顯示在其他應用程式上層」")
+                // 服務由跳板畫面啟動，等它真的開起來（最多 1.5 秒），回傳真實狀態；還沒起來時 data.pending=true
+                if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+                    val until = System.currentTimeMillis() + 1_500
+                    while (!cm.on.value && System.currentTimeMillis() < until) Thread.sleep(50)
+                }
+                Overlays.changed(id, true, cm.on.value)
+            }
+        }
     }
 
     /** 內建動作在主執行緒執行，上傳（要讀 logcat、寫檔）放背景，不等結果 */

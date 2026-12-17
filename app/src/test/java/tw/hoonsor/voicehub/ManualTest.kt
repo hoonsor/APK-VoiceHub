@@ -22,7 +22,8 @@ class ManualTest {
 
     @Test fun everyBuiltinActionIsDocumented() {
         val documented = doc.actionKeys.filter { it.pkg == Manual.SELF }.map { it.action }.toSet()
-        val missing = BuiltinCatalog.actions.map { it.name }.filterNot { it in documented }
+        // external 動作（overlay_list／overlay_set）只給其他 APP 呼叫，說明書不收錄
+        val missing = BuiltinCatalog.actions.filter { !it.external }.map { it.name }.filterNot { it in documented }
         assertTrue("說明書缺少內建動作：$missing（docs/manual/MANUAL.md 加一節並標 <!-- action: voicehub:動作名 -->）", missing.isEmpty())
     }
 

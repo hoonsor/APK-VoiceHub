@@ -4,8 +4,10 @@ import unittest
 from manual_coverage_check import MANUAL, SELF, check, parse_manual
 
 
-def manifest(pkg, *names, deprecated=()):
-    return {"package": pkg, "app": pkg, "actions": [{"name": n, **({"deprecated": True} if n in deprecated else {})} for n in names]}
+def manifest(pkg, *names, deprecated=(), external=()):
+    return {"package": pkg, "app": pkg, "actions": [
+        {"name": n, **({"deprecated": True} if n in deprecated else {}), **({"external": True} if n in external else {})} for n in names
+    ]}
 
 
 MD = """
@@ -47,6 +49,13 @@ class CheckTest(unittest.TestCase):
 
     def test_deprecated_action_not_required(self):
         self.assertEqual([], check(self.apps, self.actions, {"x": manifest("com.photo", "photo_list", "old", deprecated=("old",))}))
+
+    def test_external_action_not_required(self):
+        # external：只給桌面儀表板等其他 APP 呼叫（2026-12-18 約定），說明書不收錄
+        ms = {"x": manifest("com.photo", "photo_list", "overlay_list", "overlay_set", external=("overlay_list", "overlay_set"))}
+        self.assertEqual([], check(self.apps, self.actions, ms))
+        ms = {SELF: manifest("tw.hoonsor.voicehub", "flashlight_set", "overlay_set", external=("overlay_set",))}
+        self.assertEqual([], check(self.apps, self.actions, ms))
 
     def test_missing_app_chapter(self):
         p = check(self.apps, self.actions, {"o/APK-New": manifest("com.new", "thing_list")})

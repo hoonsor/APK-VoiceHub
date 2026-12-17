@@ -1,6 +1,6 @@
 # PROJECT_STATUS — 語音總控（APK-VoiceHub）
 
-- 目前版本：v0.30.0（分支 feat/volume-bindings，待合併；main 推送後由 CI 發佈 latest）
+- 目前版本：v0.44.0（分支 feat/overlay-api，未 commit、待合併；main 推送後由 CI 發佈 latest）
 - 程式碼：`D:dev\APK-VoiceHub`；專案資料夾 `D:\01-Project\42-語音總控制APP`（CODE_LOCATION.txt 指過來）
 - 套件：`tw.hoonsor.voicehub`（LAB：`tw.hoonsor.voicehub.lab`）
 
@@ -30,6 +30,7 @@
 ## 版本歷程
 | 版本 | 日期 | commit | 變更 | 為什麼 |
 |---|---|---|---|---|
+| v0.44.0 | 2026-12-18 | 分支 feat/overlay-api（未 commit）；單元測試 prod／lab 各 396 項全過（新增 OverlayTest 11 項）；tools Python 測試 18 項過；prod／lab debug 編譯過；實機未驗（待實機驗證第 101 項） | 新增內建動作 overlay_list、overlay_set（id：panel 按鈕面板、command_mode 指令模式；不給 on＝切換），給 Hoonsor Launcher 儀表板一鍵開關浮動視窗並顯示開或關；動作新增選填欄位 external（AgentModels 解析與輸出），external 動作不給 AI（Planner）、說明書不收錄（Manual.uncovered、ManualTest、manual_coverage_check.py）、動作選擇器不列（ActionPicker）；AGENT_PROTOCOL 第 3 節新增「浮動視窗開關」約定 | Hoonsor Launcher（108 號）要做儀表板，以後的 APP 照同一個約定實作就能被儀表板自動找到 |
 | v0.43.1 | 2026-12-17 | 單元測試 prod 全過（top 改成重疊判斷，5 種情況）；LAB debug 編譯過；真機未驗 | 錄音膠囊只有在水平上和指令膠囊重疊時才讓位到狀態列下方，不重疊就維持和鏡頭同高：CommandCapsule 新增 span（目前占的水平範圍，加視窗／改寬度時更新並通知），RecordingIndicatorLogic.top 改收 left／width／commandSpan／marginPx | 倬 2026-12-17 回報：指令膠囊在中間、錄音膠囊在左邊，兩者不重疊卻被移到狀態列下方，高度不對 |
 | v0.43.0 | 2026-12-16 | 分支 feat/recording-indicator（未合併）；單元測試 prod 全過（新增 RecordingIndicatorLogicTest 16 項）；LAB release／debug 編譯過；模擬器 VHTest 以暫時拿掉權限的測試包用 adb 廣播實測（位置、讓位、暫停、超過一小時、兩個來源、逾時、無障礙關掉回 0、格式錯回 0），正式包確認 adb 送不進來；鎖定畫面與真機（Reno 14F 鏡頭孔）未驗 | 替其他 Hoonsor APP 畫錄音膠囊：新 package `indicator/`。RecordingIndicatorReceiver 收有序廣播 `tw.hoonsor.action.RECORDING_INDICATOR`（signature 權限 AGENT；extras state／source／label／startedAt／offsetDp＋選填 paused／elapsedMs；resultCode 1＝有畫、0＝畫不了），RecordingIndicator 每個來源一顆無障礙疊加層膠囊（紅點呼吸＋4 根音波條＋等寬 m:ss／h:mm:ss；暫停灰點、時間停住），垂直位置與指令膠囊相同（從 CommandCapsule 抽出 CapsuleScreen.probe 共用找鏡頭孔，指令膠囊行為不變），指令膠囊顯示時讓位到狀態列下方＋2dp（CommandCapsule.visibleCount／onVisibilityChanged），35 秒沒消息自動收起，加視窗失敗 30 秒內回 0；偵測紀錄記 start／stop／暫停／逾時／畫不了原因。契約寫在 docs/AGENT_PROTOCOL.md 附錄 A | 102 號靈感筆記錄訪談的膠囊只能用一般上層視窗，被狀態列圖示蓋住；倬要的是指令膠囊那個和鏡頭孔同高的位置，只有語音總控的無障礙服務畫得出來 |
 | v0.42.0 | 2026-12-16 | 單元測試 prod／lab 全過；實機分享流程待倬驗（待實機驗證第 100 項） | 分享畫面加目標「學習（重現）」（只收連結，ShareTarget.REPRODUCE，viaDispatch）：組成【重現】學習單（ReproduceRequest：網址一行、訂閱頻道是／否（只有 YouTube 能是）、補充換行改空白、來源：手機分享）走 DispatchService.submit（POST /api/voice，source_app voice-control，連不上進派工暫存、之後自動補送）；YouTube 多一個「同時把頻道加進新知雷達訂閱」（預設勾），不顯示「不含個資」開關；圖片分享時上次選重現就退回海報；說明書補一條 | 40-利姆路 raphael-dispatch docs/reproduce-api.md：手機分享 › 學習（重現）交給電腦 A 開 #重現 對話 |
@@ -206,6 +207,7 @@
 99. [x] （取消：v0.39.1 調整區已隱藏，不再需要驗）（v0.38.1）打開「拖曳調整位置」用手指拖膠囊對準鏡頭孔，放開後下方「左右位置／上下位置」數字跟著變；關掉開關後點膠囊會展開卡片
 97. [ ] （v0.37.0）設定 › 每日行程提醒 打開「星期六、日另外設時間」設 09:00 → 星期五晚上看「下一次」顯示星期六 09:00；星期六 09:00 唸、平日照原本時間
 100. [ ] （v0.42.0：分享 › 學習（重現））YouTube APP 任一影片按「分享」→ 選「語音總控／分享給專案學習」→ 選「學習（重現）」：出現「同時把這個頻道加進新知雷達訂閱」（已打開）、「補充說明」，沒有「不含個資」開關 → 按「送出學習單」→ Toast「已送出學習單 #N，電腦 A 約 15 分鐘內開始重現」；派工網站第 N 號單 text 第 1 行是 `【重現】網址`、有「訂閱頻道：是」「來源：手機分享」。關 Tailscale 再分享一次 → Toast「連不上派工收件匣，先存著…」，開 Tailscale 後打開對話畫面會補送。非 YouTube 網址（瀏覽器分享）不會出現訂閱開關、送出的是「訂閱頻道：否」。測完不要的單到派工網站按「取消」
+101. [ ] （v0.44.0：給桌面儀表板的浮動視窗開關）裝好語音總控 v0.44.0 與有儀表板的 Hoonsor Launcher：儀表板顯示「按鈕面板」「指令模式」目前開或關；點按鈕面板 → 面板出現、儀表板變「開」，再點 → 面板消失；點指令模式 → 上方膠囊出現（約 1 秒內），再點 → 膠囊消失。把語音總控的「顯示在其他應用程式上層」關掉後，儀表板的按鈕面板顯示不能開與原因、點了不會跳出授權頁。對話裡說「列出浮動視窗」AI 不會用到這兩個動作
 
 ## 已知問題
 - 模擬器（API 37）已驗證：對話畫面、測試台、app_list、alarm_set（交給倬的鬧鐘 APP 成功新增 00:00）、離線模式開 YouTube、查單與派工連不上分支。模擬器不在 Tailscale 內，派工成功分支未在裝置上驗證（電腦端 `/api/health` 正常）
@@ -226,6 +228,21 @@
 - [x] APP 內 Log 與匯出｜app/src/main/java/tw/hoonsor/log/｜所有自建 APP 都要 → 已回收為 android-logkit@1.0.0（2026-12-05）
 
 ## 交接紀錄
+
+### 2026/12/18／電腦 A（v0.44.0 浮動視窗開關給 Hoonsor Launcher 儀表板，分支 feat/overlay-api）
+- 完成：內建動作 `overlay_list`（read）、`overlay_set`（reversible；id＝panel／command_mode，on 選填、不給＝切換），純邏輯在 `agent/Overlays.kt`（OverlayTest）；`ActionSpec.external`（AgentModels 解析與輸出、`listed`＝沒停用也不是 external），Planner、Manual.uncovered、ActionPicker、ManualTest、`tools/manual_coverage_check.py` 都略過 external；AGENT_PROTOCOL 第 3 節新增「浮動視窗開關」約定、第 8 節變更紀錄；AGENT_API.md、FEATURES F44、agent-manifest.json 同步。
+- 這版是給 **Hoonsor Launcher（108 號，tw.hoonsor.launcher）的儀表板**用：儀表板呼叫各 APP 的 overlay_list／overlay_set，一鍵開關浮動視窗並顯示目前開或關。以後的 APP 照 AGENT_PROTOCOL 的約定實作就會被儀表板找到。
+- 決定：
+  - `overlay_*` 不在主執行緒執行（`BuiltinCatalog.OFF_MAIN`，ToolRegistry 改用 Dispatchers.Default），加或移除視窗用 `onMain` post 到主執行緒並等最多 2 秒。原因：ToolRegistry 原本把內建動作全切到主執行緒，指令模式要等服務真的起來（最多 1.5 秒輪詢 CommandMode.on）才能回真實狀態，不能卡住主執行緒。
+  - 指令模式 1.5 秒內還沒起來時回成功＋`data.pending=true`、`on` 照實回 false。原因：服務由跳板畫面啟動，有時要亮螢幕（鎖定中）才會開。
+  - 已經是要求的狀態直接回成功、undo 為 null（沒東西要復原）。
+  - 指令模式的 ready＝（無障礙服務連著 或 有上層視窗權限）且有麥克風權限；缺的時候 overlay_set 回 PERMISSION，不像 command_mode_on 那樣讓跳板畫面跳出麥克風授權。原因：儀表板在背景呼叫，不該突然跳授權視窗。
+  - 原本的 `EXTERNAL_ONLY`（assistant_listen、command_mode_toggle）保留、不改成 external：它們有收錄在說明書、音量鍵快捷動作也選得到，改了行為會變。
+- 放棄：把 EXTERNAL_ONLY 整個換成 external 欄位（會讓那兩個動作從說明書收錄檢查與音量鍵選單消失）。
+- 驗證：`testProdDebugUnitTest`、`testLabDebugUnitTest` 各 396 項全過（OverlayTest 11 項：external 不給 AI、說明書不列、未知 id 回 NOT_FOUND、切換、已是要求狀態、不能開回 PERMISSION、undo、list 格式）；`python -m unittest discover -s tools` 18 項過；`assembleProdDebug`、`assembleLabDebug` 過；`manual_coverage_check.py --local <空資料夾>`（只比對本 APP）通過。注意 `--local D:\dev` 會把 APK-VoiceHub-* worktree 當成別的 APP、出現上百筆假錯誤，跟這版無關。
+- 未驗：實機（待實機驗證第 101 項）；沒開模擬器（主線在用），所以 overlay_set 真的加／移除視窗、指令模式 1.5 秒內有沒有起來都還沒跑過。
+- 下一步：倬確認後 commit、合併 main；Hoonsor Launcher 儀表板接上後實機驗第 101 項。
+- 環境：無新增環境變數或套件。
 
 ### 2026-12-14／電腦 A（v0.39.1 膠囊預設值定案）
 - 完成：倬傳實機截圖（高 28、字 11、最短 93、最長 202、空隙自動、左右 -2、上下 4），改成 CapsuleStyle 預設值；指令模式卡片的「膠囊外觀」調整區隱藏（`SHOW_CAPSULE_TUNING = false`）；說明書、FEATURES F42 同步；新增 capsuleDefaultsAreTunedValues 測試。

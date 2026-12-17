@@ -528,6 +528,51 @@
         "properties": {},
         "required": []
       }
+    },
+    {
+      "external": true,
+      "examples": [
+        "（儀表板）列出語音總控的浮動視窗",
+        "（儀表板）看按鈕面板和指令模式開著沒"
+      ],
+      "name": "overlay_list",
+      "description": "列出語音總控可開關的浮動視窗（按鈕面板、指令模式）、目前開或關、能不能開（不能開時附原因）。給桌面儀表板用。",
+      "risk": "read",
+      "title": "浮動視窗狀態",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "external": true,
+      "examples": [
+        "（儀表板）點一下開關按鈕面板",
+        "（儀表板）關掉指令模式"
+      ],
+      "name": "overlay_set",
+      "description": "開或關語音總控的一個浮動視窗；不給 on 就切換。panel＝按鈕面板、command_mode＝指令模式。缺「顯示在其他應用程式上層」或無障礙權限時回 PERMISSION，不會自己跳出授權頁。給桌面儀表板用。",
+      "risk": "reversible",
+      "title": "開關浮動視窗",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "浮動視窗 id",
+            "type": "string",
+            "enum": [
+              "panel",
+              "command_mode"
+            ]
+          },
+          "on": {
+            "description": "true＝開、false＝關；不給就切換",
+            "type": "boolean"
+          }
+        },
+        "required": ["id"]
+      }
     }
   ]
 }

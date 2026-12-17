@@ -2,7 +2,7 @@
 
 > 所有倬的 APP 都依這份實作。SOP（hoonsor-android-app 技能）、各 APP 的 `docs/AGENT_API.md` 都只引用這裡，不複製內容。
 > 網址：https://github.com/hoonsor/APK-VoiceHub/blob/main/docs/AGENT_PROTOCOL.md
-> 協定版本：api 1／SDK 1／最後更新 2026-10-18
+> 協定版本：api 1／SDK 1／最後更新 2026-12-18
 
 ## 1. 角色
 - **提供者**：每個 APP。把自己的功能開放成「動作」
@@ -35,7 +35,7 @@
 
 | 方法 | 輸入 | 回傳 |
 |---|---|---|
-| `describe` | — | `{api:1, app, package, version, description, actions:[{name, title, description, risk, params, examples, deprecated?}]}` |
+| `describe` | — | `{api:1, app, package, version, description, actions:[{name, title, description, risk, params, examples, deprecated?, external?}]}` |
 | `execute` | extras `json`＝`{api, requestId, action, params, dryRun, confirmToken, utterance}` | 成功 `{ok:true, requestId, summary, data, undo}`；失敗 `{ok:false, requestId, error:{code, message, data?}}` |
 | `health` | — | `{ok, issues:[...]}` |
 
@@ -61,6 +61,22 @@
 ### data 的約定
 - `leavesApp: true`：這個動作會開啟畫面，大腦唸完結果後自動收起對話視窗
 - 查詢結果放 data，大腦會讓 AI 整理後唸出
+
+### 約定：浮動視窗開關（2026-12-18 起，api 仍是 1）
+給 Hoonsor Launcher 的「儀表板」一鍵開關各 APP 的浮動視窗並顯示開或關。APP 有浮動視窗（按鈕面板、浮動球、懸浮字幕…）時實作這兩個動作，儀表板就會自動找到，不用改桌面。
+
+- **`external: true`（describe／manifest 的動作物件新增的選填欄位）**：這個動作是給桌面儀表板等**其他 APP** 呼叫的。語音總控不給 AI 看、使用說明書不收錄（`manual_coverage_check.py` 與說明書的「尚未收錄」都略過）、自訂語音指令的動作選擇器也不列。examples 仍照第 4 節寫至少 2 句（寫成「（儀表板）…」）。用共用 SDK 的 APP 在 SDK 產生的 action JSONObject 上自己 `.put("external", true)`，不用改 SDK
+- **`overlay_list`**：risk `read`，params `{}`（type object、沒有必填）
+  - data：`{"overlays":[{"id":"panel","title":"按鈕面板","on":true,"ready":true}, {"id":"command_mode","title":"指令模式","on":false,"ready":false,"reason":"要先允許語音總控使用麥克風"}]}`
+  - `id` 只用 `[a-z0-9_]`；`title` 4–8 字中文；`on` 目前開或關；`ready` 現在能不能開；`ready=false` 時一定要有 `reason`：還不能開的原因與要開哪個權限（會直接顯示給倬）
+  - summary 一句話，例如「按鈕面板開著、指令模式關著」
+- **`overlay_set`**：risk `reversible`，params `{"id": string（必填，enum 列出本 APP 的 id）, "on": boolean（選填，不給＝切換）}`
+  - 成功：data `{"id","on"}`，`on` 是**執行後的真實狀態**；undo `{"action":"overlay_set","params":{"id":…,"on":<相反>}}`。要等服務啟動、一時還沒跟上時可以加 `"pending": true`
+  - 已經是要求的狀態：直接回成功（不重做，undo 為 null）
+  - 未知 id 回 `NOT_FOUND`；缺「顯示在其他應用程式上層」或無障礙等權限回 `PERMISSION`，message 說要開什麼（**不要自己跳出授權頁**，儀表板在背景呼叫）；一定要開畫面才能做時回 `NEEDS_UI`（data.intentUri）
+  - 關閉一律可以做，不用檢查 ready
+- 呼叫來自別的 APP（Binder 執行緒）：加或移除浮動視窗要 post 到主執行緒並等結果（最多 2 秒），不要在 Binder 執行緒直接動 WindowManager
+- 相容規則照第 5 節：id 只能往後加（enum 不能縮小），已發佈的 id 不能改名
 
 ## 4. 撰寫指南（AI 判斷準不準就看這裡）
 - **examples**：寫倬真的會講的台灣口語，至少 2 句，涵蓋不同講法（「七點叫我」「設七點的鬧鐘」）。AI 主要靠例句決定要叫哪個動作
@@ -98,11 +114,12 @@
 
 **使用說明書 `docs/manual/MANUAL.md`**（一定要更新，跟著 APP 的同一次工作完成）：
 1. 新的 APP 開始規劃或開放 Agent API（有了 `docs/agent-manifest.json`）→ 新增一章
-2. 新增動作 → 新增一節；動作標 `deprecated` 後真的刪除 → 刪掉那一節
+2. 新增動作 → 新增一節（`external: true` 的動作不收錄）；動作標 `deprecated` 後真的刪除 → 刪掉那一節
 3. 動作的行為、限制、例句有明顯改變 → 修改那一節
 4. 「可用／規劃中」狀態由 APP 在手機上即時偵測，**不用**為了 APP 實作完成而改說明書
 
 ## 8. 變更紀錄
+- 2026-12-18：新增「浮動視窗開關」約定（`overlay_list`、`overlay_set`，第 3 節）與動作的選填欄位 `external`（給其他 APP 呼叫，不給 AI、說明書不收錄）；給 Hoonsor Launcher 儀表板用。api 仍是 1
 - 2026-12-06：參數可加選填的 `x-options`（可選值從哪個清單動作讀）；沒加時大腦依命名慣例找 `*_list`。api 仍是 1
 - 2026-10-18：新增「使用說明書必須收錄每個 APP 與動作」規則（第 2 節第 9 步、第 6、7 節）與每日收錄檢查；協定本身不變（仍是 api 1）
 - 2026-10-17 api 1／SDK 1：初版；加入 deprecated、相容規則、撰寫指南、相容檢查工具

@@ -5,7 +5,7 @@
 ## 協定
 協定、SDK、撰寫指南與相容規則只寫在 [AGENT_PROTOCOL.md](AGENT_PROTOCOL.md)（唯一真實來源）。本檔只列語音總控自己提供的動作。
 
-大腦端行為摘要：打開對話畫面時並行呼叫各 APP 的 describe（各 5 秒逾時），動作清單原樣放進 AI 提示詞（deprecated 的不放）；倬自己的 APP 優先於系統動作；summary 與 error.message 直接唸出。
+大腦端行為摘要：打開對話畫面時並行呼叫各 APP 的 describe（各 5 秒逾時），動作清單原樣放進 AI 提示詞（deprecated 與 `external: true` 的不放）；倬自己的 APP 優先於系統動作；summary 與 error.message 直接唸出。
 
 鬧鐘與計時器（`AlarmRouting`，AlarmRoutingTest）：倬的鬧鐘（com.hoonsor.alarm）有 Agent API 時，AI 或離線句型產生的 `alarm_set`／`timer_set` 一律改送它的 `alarm_create`／`timer_start`。預設一次性：不帶 `auto_delete`（交給 APP 預設值）；倬明確說「固定、重複、常駐、保留、響完不要刪」才帶 `auto_delete: false`，AI 帶錯也會依原話修正。退回系統時鐘時 summary 補一句「響完不會自動刪除」的提醒。
 
@@ -35,6 +35,8 @@
 | command_mode_off | reversible | — | 關閉指令模式 | — | 已實作（v0.21.0） |
 | command_mode_toggle | reversible | — | （手指鍵盤手勢）開關指令模式 | 同上 | 已實作（v0.21.0；只給其他 APP，AI 看不到） |
 | assistant_listen | reversible | — | （手指鍵盤手勢）叫出語音總控 | channel；鎖定且設定不叫出時回 PERMISSION | 已實作（v0.20.0；只給其他 APP，AI 看不到） |
+| overlay_list | read | — | （儀表板）列出語音總控的浮動視窗 | overlays[]：id、title、on、ready、reason? | 已實作（v0.44.0；external，只給其他 APP） |
+| overlay_set | reversible | id(panel/command_mode), on?（不給＝切換） | （儀表板）點一下開關按鈕面板 | id、on（執行後真實狀態）、pending?；undo；未知 id 回 NOT_FOUND，缺權限回 PERMISSION | 已實作（v0.44.0；external，只給其他 APP） |
 | backup_export | read | — | 備份設定 | — | 規劃中 |
 | backup_import | destructive | — | 從備份還原 | — | 規劃中 |
 

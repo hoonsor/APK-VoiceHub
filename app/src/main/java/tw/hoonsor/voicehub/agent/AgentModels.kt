@@ -25,7 +25,12 @@ data class ActionSpec(
     val examples: List<String>,
     /** 已停用：仍可執行（相容舊呼叫），但不再給 AI 看 */
     val deprecated: Boolean = false,
+    /** 給桌面儀表板等其他 APP 呼叫：不給 AI 看、說明書不收錄、自訂指令選不到（2026-12-18 約定） */
+    val external: Boolean = false,
 ) {
+    /** 給 AI 看、說明書收錄、動作選擇器列出：沒停用、也不是只給其他 APP 呼叫的 external 動作 */
+    val listed: Boolean get() = !deprecated && !external
+
     fun toJson(): JSONObject = JSONObject()
         .put("name", name)
         .put("title", title)
@@ -34,6 +39,7 @@ data class ActionSpec(
         .put("params", params)
         .put("examples", JSONArray(examples))
         .apply { if (deprecated) put("deprecated", true) }
+        .apply { if (external) put("external", true) }
 
     companion object {
         fun fromJson(j: JSONObject) = ActionSpec(
@@ -44,6 +50,7 @@ data class ActionSpec(
             params = j.optJSONObject("params") ?: JSONObject().put("type", "object"),
             examples = j.optJSONArray("examples")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
             deprecated = j.optBoolean("deprecated", false),
+            external = j.optBoolean("external", false),
         )
     }
 }

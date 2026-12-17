@@ -69,7 +69,8 @@ def check(apps: set[str], actions: set[tuple[str, str]], manifests: dict[str, di
             problems.append(f"{source}：manifest 沒有 package 欄位")
             continue
         app_name = m.get("app") or pkg
-        live = {a["name"] for a in m.get("actions", []) if "name" in a and not a.get("deprecated")}
+        # external：只給桌面儀表板等其他 APP 呼叫的動作（2026-12-18 約定），說明書不收錄
+        live = {a["name"] for a in m.get("actions", []) if "name" in a and not a.get("deprecated") and not a.get("external")}
         all_names = {a["name"] for a in m.get("actions", []) if "name" in a}
         if pkg != SELF and pkg not in apps:
             problems.append(f"缺少 APP 章節：{app_name}（{source}），請在 MANUAL.md 新增一章並在標題下一行加 <!-- app: {pkg} -->")

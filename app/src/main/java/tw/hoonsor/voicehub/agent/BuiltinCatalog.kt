@@ -166,11 +166,34 @@ object BuiltinCatalog {
             obj(),
             listOf("把語音總控的 Log 傳上去", "上傳 Log 給 Claude", "剛剛沒唸行程，把紀錄傳給電腦"),
         ),
+        // 浮動視窗開關（2026-12-18 約定）：給 Hoonsor Launcher 儀表板等其他 APP 呼叫，external＝不給 AI、不進說明書
+        ActionSpec(
+            "overlay_list", "浮動視窗狀態", "列出語音總控可開關的浮動視窗（按鈕面板、指令模式）、目前開或關、能不能開（不能開時附原因）。給桌面儀表板用。", Risk.READ,
+            obj(),
+            listOf("（儀表板）列出語音總控的浮動視窗", "（儀表板）看按鈕面板和指令模式開著沒"),
+            external = true,
+        ),
+        ActionSpec(
+            "overlay_set", "開關浮動視窗", "開或關語音總控的一個浮動視窗；不給 on 就切換。panel＝按鈕面板、command_mode＝指令模式。缺「顯示在其他應用程式上層」或無障礙權限時回 PERMISSION，不會自己跳出授權頁。給桌面儀表板用。", Risk.REVERSIBLE,
+            obj(
+                "id" to str("浮動視窗 id", Overlays.IDS),
+                "on" to bool("true＝開、false＝關；不給就切換"),
+                required = listOf("id"),
+            ),
+            listOf("（儀表板）點一下開關按鈕面板", "（儀表板）關掉指令模式"),
+            external = true,
+        ),
     )
 
     val DISPATCH_ACTIONS = setOf("dispatch_send", "dispatch_status")
-    /** 只給其他 APP 呼叫、不給 AI 看的動作（在對話裡「叫出語音總控」沒有意義） */
+    /**
+     * 只給其他 APP 呼叫、不給 AI 看的動作（在對話裡「叫出語音總控」沒有意義）。
+     * 跟 ActionSpec.external 的差別：這兩個仍收錄在說明書（給手指鍵盤綁手勢，倬要看得到怎麼綁）、音量鍵快捷動作也選得到，
+     * 所以不改成 external（行為不變）；新的「只給其他 APP」動作一律用 external。
+     */
     val EXTERNAL_ONLY = setOf("assistant_listen", "command_mode_toggle")
+    /** 不在主執行緒執行的內建動作：自己切主執行緒並等結果（要輪詢狀態，不能卡住主執行緒） */
+    val OFF_MAIN = setOf("overlay_list", "overlay_set")
     /** 結果含個人資料：不給 AI 看、不記進對話紀錄、只用手機內建聲音唸 */
     val PRIVATE_ACTIONS = setOf("calendar_agenda")
 

@@ -62,7 +62,7 @@ class ActionPickerState(target: String, action: String, params: JSONObject?) {
     val manual = mutableStateMapOf<String, Boolean>()
     var error by mutableStateOf("")
 
-    fun usable(catalogs: List<AgentCatalog>) = catalogs.filter { cat -> cat.actions.any { !it.deprecated } }
+    fun usable(catalogs: List<AgentCatalog>) = catalogs.filter { cat -> cat.actions.any { it.listed } }
     fun catalog(catalogs: List<AgentCatalog>): AgentCatalog? {
         val u = usable(catalogs)
         return u.firstOrNull { it.packageName == target } ?: u.firstOrNull { it.action(action) != null }
@@ -71,7 +71,7 @@ class ActionPickerState(target: String, action: String, params: JSONObject?) {
     /** 檢查必填與型別；成功回傳選好的動作，失敗把原因放進 error 回 null */
     fun build(catalogs: List<AgentCatalog>, excluded: Set<String> = emptySet()): ActionChoice? {
         val cat = catalog(catalogs)
-        val spec = cat?.actions?.firstOrNull { it.name == action && !it.deprecated && it.name !in excluded }
+        val spec = cat?.actions?.firstOrNull { it.name == action && it.listed && it.name !in excluded }
         if (cat == null || spec == null) { error = "請選 APP 和動作"; return null }
         val props = spec.params.optJSONObject("properties")
         val required = requiredOf(spec)
@@ -125,7 +125,7 @@ internal suspend fun loadOptions(pkg: String): String {
     Graph.registry.refresh()
     val c = Graph.registry.catalogs.value.firstOrNull { it.packageName == pkg } ?: return "找不到這個 APP 的動作，確認它有裝、版本夠新"
     val wanted = mutableMapOf<String, MutableList<Pair<String, ParamOptions.Source>>>()
-    c.actions.filter { !it.deprecated }.forEach { a ->
+    c.actions.filter { it.listed }.forEach { a ->
         val props = a.params.optJSONObject("properties") ?: return@forEach
         props.keys().forEach { n ->
             ParamOptions.sourceFor(c, a, n, props.optJSONObject(n) ?: JSONObject())?.let { src -> wanted.getOrPut(src.action) { mutableListOf() } += n to src }
@@ -143,7 +143,7 @@ internal suspend fun loadOptions(pkg: String): String {
         }
     }
     return buildString {
-        append("已讀取${appName(c)}：${c.actions.count { !it.deprecated }} 個動作")
+        append("已讀取${appName(c)}：${c.actions.count { it.listed }} 個動作")
         if (wanted.isNotEmpty()) append("，${wanted.size} 份清單、共 $got 個可選的值") else append("（這個 APP 的參數沒有可讀的清單，要自己輸入）")
         if (failed.isNotEmpty()) append("；讀不到：${failed.joinToString("、")}")
     }
@@ -151,7 +151,7 @@ internal suspend fun loadOptions(pkg: String): String {
 
 /**
  * 選 APP、讀取資料、選動作、填參數。
- * excluded：不列出的動作（指令模式用 CommandRules.NOT_IN_COMMAND_MODE）。
+ * excluded：不列出的動作（指令模式用 CommandRules.NOT_IN_COMMAND_MODE）。停用與 external（只給其他 APP 呼叫）的動作一律不列。
  * destructiveNote：選到「要確認」的動作時顯示的提醒。
  */
 @Composable
@@ -166,7 +166,7 @@ fun ActionPicker(
     val scope = rememberCoroutineScope()
     val usable = state.usable(catalogs)
     val cat = state.catalog(catalogs)
-    val actions = cat?.actions?.filter { !it.deprecated && it.name !in excluded }.orEmpty()
+    val actions = cat?.actions?.filter { it.listed && it.name !in excluded }.orEmpty()
     val spec: ActionSpec? = actions.firstOrNull { it.name == state.action }
 
     Column(Modifier.fillMaxWidth()) {

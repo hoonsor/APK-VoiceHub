@@ -33,8 +33,16 @@ object DispatchTrigger {
      * 一般講法也算專案規劃（倬 2026-12-18：「請協助開立一個新專案。新專案是計算機 APP」沒對上觸發詞，交給 AI 後報錯）。
      * 要有「新專案」或「一個／個專案」，避免「開專案會議」被搶。
      */
+    /**
+     * 名稱夾在中間：「新增一個計算機APP專案」「建立記帳的專案，……」（倬 2026-12-18 第二次實測）。
+     * 「專案」後面要是句尾或標點，名稱裡不能有標點，避免「新增一個待辦：完成報告專案」或「新增專案筆記」被搶。
+     */
+    private val namedPlanning = Regex(
+        "^(?:協助|幫我|幫忙|幫)?(?:開立|開設|開|建立|建|新增|新建|成立)(?:一個|個)?(?:新的?)?([^，。、,.:：；;!！?？\\s]{1,20}?)的?專案(?=$|[，。、,.:：；;!！?？\\s])"
+    )
+
     private val planningPattern = Regex(
-        "^(?:協助|幫我|幫忙|幫)?(?:(?:開立|開設|開|建立|建|新增|新建|成立)(?:一個|個)?新的?專案|(?:開立|開設|開|建立|建|新增|新建|成立)一?個專案|新專案)"
+        "^(?:協助|幫我|幫忙|幫)?(?:(?:開立|開設|開|建立|建|新增|新建|成立)(?:一個|個)?新的?專案|(?:開立|開設|開|建立|建|新增|新建|成立)一?個專案|新專案)(?!筆記|待辦|會議|資料夾|進度|清單|報告|紀錄|記錄)"
     )
 
     private val leading = Regex("^[\\s，。、,.:：；;!！?？～~-]+")
@@ -50,6 +58,13 @@ object DispatchTrigger {
     fun parse(utterance: String): Request? {
         var t = utterance.trim().replace(leading, "")
         t = t.replace(politePrefix, "")
+        namedPlanning.find(t)?.let { m ->
+            val name = m.groupValues[1]
+            if (!name.startsWith("新") && name !in setOf("一", "個", "一個")) {
+                val rest = t.substring(m.range.last + 1).replace(leading, "").trim()
+                return Request(listOf(name, rest).filter { it.isNotBlank() }.joinToString("，"), true)
+            }
+        }
         val planning = planningTriggers.firstOrNull { t.startsWith(it) } ?: planningPattern.find(t)?.value
         val trigger = planning ?: triggers.firstOrNull { t.startsWith(it) } ?: return null
         return Request(t.substring(trigger.length).replace(leading, "").trim(), planning != null)

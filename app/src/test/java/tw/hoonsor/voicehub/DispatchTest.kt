@@ -146,5 +146,14 @@ class DispatchResponseTest {
             assertEquals(s, null, DispatchTrigger.parse(s)?.takeIf { it.planning })
         }
         assertEquals(false, DispatchTrigger.parse("幫我派工，記帳")!!.planning)
+        // 名稱夾在中間（倬 2026-12-18 第二次實測原話）
+        val n = DispatchTrigger.parse("新增一個計算機APP專案。")!!
+        assertTrue(n.planning)
+        assertEquals("計算機APP", n.text)
+        assertEquals("記帳，要能拍收據", DispatchTrigger.parse("建立一個記帳的專案，要能拍收據")!!.text)
+        assertEquals("旅遊規劃網頁", DispatchTrigger.parse("請幫我開一個旅遊規劃網頁專案")!!.text)
+        for (s in listOf("新增一個待辦：完成報告專案", "新增專案筆記", "新增一個專案筆記，明天開會", "開專案會議")) {
+            assertEquals(s, null, DispatchTrigger.parse(s)?.takeIf { it.planning })
+        }
     }
 }

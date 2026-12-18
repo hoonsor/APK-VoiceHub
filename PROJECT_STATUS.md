@@ -30,6 +30,7 @@
 ## 版本歷程
 | 版本 | 日期 | commit | 變更 | 為什麼 |
 |---|---|---|---|---|
+| v0.44.2 | 2026-12-18 | 單元測試 prod／lab 全過（DispatchTest 新增名稱夾中間的正反例）；實機未驗 | 開專案接受「新增一個〈名稱〉專案」（名稱夾在動詞和「專案」中間，「專案」後要是句尾或標點） | 倬第二次實測「新增一個計算機APP專案」沒對上，被 AI 記成專案筆記 |
 | v0.44.1 | 2026-12-18 | 單元測試 prod／lab 全過（DispatchTest、LogicTest 新增案例）；實機未驗 | 開專案接受一般講法（開／建立／新增＋新專案或一個專案、「新專案，…」）；AI 沒照 JSON 格式回長段文字時照唸（上限 600 字），不再報「AI 回覆不是 JSON」 | 倬實測「請協助開立一個新專案。新專案是計算機APP」沒對上觸發詞，交給 MiniMax 後回長文字而報錯 |
 | v0.44.0 | 2026-12-18 | 分支 feat/overlay-api（未 commit）；單元測試 prod／lab 各 396 項全過（新增 OverlayTest 11 項）；tools Python 測試 18 項過；prod／lab debug 編譯過；實機未驗（待實機驗證第 101 項） | 新增內建動作 overlay_list、overlay_set（id：panel 按鈕面板、command_mode 指令模式；不給 on＝切換），給 Hoonsor Launcher 儀表板一鍵開關浮動視窗並顯示開或關；動作新增選填欄位 external（AgentModels 解析與輸出），external 動作不給 AI（Planner）、說明書不收錄（Manual.uncovered、ManualTest、manual_coverage_check.py）、動作選擇器不列（ActionPicker）；AGENT_PROTOCOL 第 3 節新增「浮動視窗開關」約定 | Hoonsor Launcher（108 號）要做儀表板，以後的 APP 照同一個約定實作就能被儀表板自動找到 |
 | v0.43.1 | 2026-12-17 | 單元測試 prod 全過（top 改成重疊判斷，5 種情況）；LAB debug 編譯過；真機未驗 | 錄音膠囊只有在水平上和指令膠囊重疊時才讓位到狀態列下方，不重疊就維持和鏡頭同高：CommandCapsule 新增 span（目前占的水平範圍，加視窗／改寬度時更新並通知），RecordingIndicatorLogic.top 改收 left／width／commandSpan／marginPx | 倬 2026-12-17 回報：指令膠囊在中間、錄音膠囊在左邊，兩者不重疊卻被移到狀態列下方，高度不對 |

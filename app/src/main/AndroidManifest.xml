@@ -282,5 +282,16 @@
                 <action android:name="tw.hoonsor.agent.PROVIDER" />
             </intent-filter>
         </provider>
+
+        <!-- android-auto-backup 1.2.0：同簽章 App（桌面儀表板）叫這個 App 立即備份、回報狀態 -->
+        <provider
+            android:name="tw.hoonsor.backup.BackupTriggerProvider"
+            android:authorities="${applicationId}.hoonsorbackup"
+            android:exported="true"
+            android:permission="tw.hoonsor.permission.AGENT">
+            <intent-filter>
+                <action android:name="tw.hoonsor.backup.TRIGGER" />
+            </intent-filter>
+        </provider>
     </application>
 </manifest>

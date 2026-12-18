@@ -1,6 +1,6 @@
 # PROJECT_STATUS — 語音總控（APK-VoiceHub）
 
-- 目前版本：v0.44.0（分支 feat/overlay-api，未 commit、待合併；main 推送後由 CI 發佈 latest）
+- 目前版本：v0.45.0（android-auto-backup 1.2.0：桌面儀表板一鍵備份；已合併 main，CI 發佈 latest）
 - 程式碼：`D:dev\APK-VoiceHub`；專案資料夾 `D:\01-Project\42-語音總控制APP`（CODE_LOCATION.txt 指過來）
 - 套件：`tw.hoonsor.voicehub`（LAB：`tw.hoonsor.voicehub.lab`）
 
@@ -30,6 +30,7 @@
 ## 版本歷程
 | 版本 | 日期 | commit | 變更 | 為什麼 |
 |---|---|---|---|---|
+| v0.45.0 | 2026-12-19 | 單元測試 prod 397 項全過；assembleRelease（prod＋lab）、assembleProdDebug 過；實機未驗 | android-auto-backup 1.1.0 → 1.2.0：新增 `tw.hoonsor.backup.BackupTriggerProvider`（`${applicationId}.hoonsorbackup`，signature 權限 tw.hoonsor.permission.AGENT），同簽章 App 用 `ContentResolver.call` 的 `run`／`status` 叫它立即備份、回報狀態 | Hoonsor Launcher（108 號）儀表板要一鍵叫倬所有自己的 App 備份 |
 | v0.44.2 | 2026-12-18 | 單元測試 prod／lab 全過（DispatchTest 新增名稱夾中間的正反例）；實機未驗 | 開專案接受「新增一個〈名稱〉專案」（名稱夾在動詞和「專案」中間，「專案」後要是句尾或標點） | 倬第二次實測「新增一個計算機APP專案」沒對上，被 AI 記成專案筆記 |
 | v0.44.1 | 2026-12-18 | 單元測試 prod／lab 全過（DispatchTest、LogicTest 新增案例）；實機未驗 | 開專案接受一般講法（開／建立／新增＋新專案或一個專案、「新專案，…」）；AI 沒照 JSON 格式回長段文字時照唸（上限 600 字），不再報「AI 回覆不是 JSON」 | 倬實測「請協助開立一個新專案。新專案是計算機APP」沒對上觸發詞，交給 MiniMax 後回長文字而報錯 |
 | v0.44.0 | 2026-12-18 | 分支 feat/overlay-api（未 commit）；單元測試 prod／lab 各 396 項全過（新增 OverlayTest 11 項）；tools Python 測試 18 項過；prod／lab debug 編譯過；實機未驗（待實機驗證第 101 項） | 新增內建動作 overlay_list、overlay_set（id：panel 按鈕面板、command_mode 指令模式；不給 on＝切換），給 Hoonsor Launcher 儀表板一鍵開關浮動視窗並顯示開或關；動作新增選填欄位 external（AgentModels 解析與輸出），external 動作不給 AI（Planner）、說明書不收錄（Manual.uncovered、ManualTest、manual_coverage_check.py）、動作選擇器不列（ActionPicker）；AGENT_PROTOCOL 第 3 節新增「浮動視窗開關」約定 | Hoonsor Launcher（108 號）要做儀表板，以後的 APP 照同一個約定實作就能被儀表板自動找到 |
@@ -230,6 +231,15 @@
 - [x] APP 內 Log 與匯出｜app/src/main/java/tw/hoonsor/log/｜所有自建 APP 都要 → 已回收為 android-logkit@1.0.0（2026-12-05）
 
 ## 交接紀錄
+
+### 2026/12/19／電腦 A（v0.45.0 桌面儀表板一鍵備份）
+- 完成：用 `kit-add.ps1 android-auto-backup -Update` 升到 1.2.0（只新增 `BackupTriggerProvider.java`，AutoBackup／BackupJobService 沒變，沒有略過的檔）；Manifest 加 provider `${applicationId}.hoonsorbackup`（exported、permission tw.hoonsor.permission.AGENT、action tw.hoonsor.backup.TRIGGER）；AGENT 權限原本就有宣告，沒另外加。版本 0.45.0。
+- 決定：照模組 README 的寫法，不改模組檔。原因：模組唯一來源在 44 號共用模組庫。
+- 放棄：無。
+- 驗證：`testProdDebugUnitTest` 397 項全過；`assembleRelease`（prod＋lab）、`assembleProdDebug` 過；合併後的 manifest 確認有 `tw.hoonsor.voicehub.hoonsorbackup`。
+- 未驗：實機（桌面儀表板呼叫 run／status、備份真的寫出檔案）；要等 Hoonsor Launcher 儀表板接上後在手機按「一鍵備份」確認。
+- 下一步：同上「下一步」。
+- 環境：無新增環境變數或套件。
 
 ### 2026/12/18／電腦 A（v0.44.0 浮動視窗開關給 Hoonsor Launcher 儀表板，分支 feat/overlay-api）
 - 完成：內建動作 `overlay_list`（read）、`overlay_set`（reversible；id＝panel／command_mode，on 選填、不給＝切換），純邏輯在 `agent/Overlays.kt`（OverlayTest）；`ActionSpec.external`（AgentModels 解析與輸出、`listed`＝沒停用也不是 external），Planner、Manual.uncovered、ActionPicker、ManualTest、`tools/manual_coverage_check.py` 都略過 external；AGENT_PROTOCOL 第 3 節新增「浮動視窗開關」約定、第 8 節變更紀錄；AGENT_API.md、FEATURES F44、agent-manifest.json 同步。

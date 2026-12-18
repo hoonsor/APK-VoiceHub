@@ -155,6 +155,10 @@ class PlannerTest {
 
     @Test fun plainSentenceBecomesSay() {
         assertEquals("今天是星期六", Planner.parsePlan("今天是星期六").say)
+        // 長段純文字也照唸，不報錯；超過上限截斷
+        val long = "好的，".repeat(300)
+        val p2 = Planner.parsePlan(long)
+        assertTrue(p2.calls.isEmpty() && p2.say.length == Planner.PLAIN_MAX + 2 && p2.say.endsWith("……"))
     }
 
     @Test fun promptListsActions() {

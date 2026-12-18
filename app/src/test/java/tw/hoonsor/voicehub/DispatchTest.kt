@@ -131,4 +131,20 @@ class DispatchResponseTest {
         assertEquals(items, DispatchQueue.decode(DispatchQueue.encode(items)))
         assertTrue(DispatchQueue.decode("壞掉的").isEmpty())
     }
+
+    @Test
+    fun planningPlainWording() {
+        // 倬 2026-12-18 實際講法
+        val r = DispatchTrigger.parse("請協助開立一個新專案。新專案是計算機APP。")!!
+        assertTrue(r.planning)
+        assertEquals("新專案是計算機APP。", r.text)
+        for (s in listOf("開一個新專案，記帳", "幫我建立新專案 記帳", "建立一個專案，記帳", "新增一個新的專案：記帳", "新專案，記帳", "麻煩開個新專案記帳")) {
+            val x = DispatchTrigger.parse(s)
+            assertTrue(s, x != null && x.planning && x.text.contains("記帳"))
+        }
+        for (s in listOf("開專案會議", "建立一個提醒", "專案進度如何", "開燈", "幫我開計算機")) {
+            assertEquals(s, null, DispatchTrigger.parse(s)?.takeIf { it.planning })
+        }
+        assertEquals(false, DispatchTrigger.parse("幫我派工，記帳")!!.planning)
+    }
 }

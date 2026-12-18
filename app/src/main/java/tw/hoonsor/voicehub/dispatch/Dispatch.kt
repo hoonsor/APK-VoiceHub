@@ -29,6 +29,14 @@ object DispatchTrigger {
     private val planningTriggers = listOf("規劃一個新專案", "規劃新專案", "規劃專案", "專案規劃")
     const val PLANNING_PREFIX = "【專案規劃】"
 
+    /**
+     * 一般講法也算專案規劃（倬 2026-12-18：「請協助開立一個新專案。新專案是計算機 APP」沒對上觸發詞，交給 AI 後報錯）。
+     * 要有「新專案」或「一個／個專案」，避免「開專案會議」被搶。
+     */
+    private val planningPattern = Regex(
+        "^(?:協助|幫我|幫忙|幫)?(?:(?:開立|開設|開|建立|建|新增|新建|成立)(?:一個|個)?新的?專案|(?:開立|開設|開|建立|建|新增|新建|成立)一?個專案|新專案)"
+    )
+
     private val leading = Regex("^[\\s，。、,.:：；;!！?？～~-]+")
     private val politePrefix = Regex("^(請|麻煩|嘿|欸|喂)[\\s，,、]*")
 
@@ -42,7 +50,7 @@ object DispatchTrigger {
     fun parse(utterance: String): Request? {
         var t = utterance.trim().replace(leading, "")
         t = t.replace(politePrefix, "")
-        val planning = planningTriggers.firstOrNull { t.startsWith(it) }
+        val planning = planningTriggers.firstOrNull { t.startsWith(it) } ?: planningPattern.find(t)?.value
         val trigger = planning ?: triggers.firstOrNull { t.startsWith(it) } ?: return null
         return Request(t.substring(trigger.length).replace(leading, "").trim(), planning != null)
     }

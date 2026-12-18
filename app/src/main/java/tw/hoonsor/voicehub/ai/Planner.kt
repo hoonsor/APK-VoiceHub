@@ -146,6 +146,9 @@ $tools
         return "執行結果：$arr\n請依規則 8 回覆 JSON。"
     }
 
+    /** AI 沒照格式回的純文字，最多唸這麼多字 */
+    const val PLAIN_MAX = 600
+
     private val think = Regex("<think>.*?</think>", RegexOption.DOT_MATCHES_ALL)
     private val fence = Regex("^```(?:json)?\\s*|\\s*```$", RegexOption.MULTILINE)
 
@@ -155,8 +158,8 @@ $tools
         val start = cleaned.indexOf('{')
         val end = cleaned.lastIndexOf('}')
         if (start < 0 || end <= start) {
-            // 模型沒照格式、只回了一句話：當成單純回覆
-            if (cleaned.isNotBlank() && cleaned.length < 300) return Plan(cleaned, emptyList())
+            // 模型沒照格式、直接回了一段話：當成單純回覆照唸（倬 2026-12-18：長的也唸，不要報錯）；太長截斷
+            if (cleaned.isNotBlank()) return Plan(if (cleaned.length <= PLAIN_MAX) cleaned else cleaned.take(PLAIN_MAX) + "……", emptyList())
             throw PlanParseException("AI 回覆不是 JSON")
         }
         val j = try {

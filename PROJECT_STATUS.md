@@ -30,6 +30,7 @@
 ## 版本歷程
 | 版本 | 日期 | commit | 變更 | 為什麼 |
 |---|---|---|---|---|
+| v0.46.1 | 2026-12-20 | 單元測試 prod／lab 全過（見交接紀錄） | 指令模式自動關閉：只有指令執行成功（CommandOutcome.Done）才延長期限；失敗、沒執行（Blocked）、不是指令都不延長；設定頁說明文字、說明書、FEATURES 同步 | 倬 2026-12-20：「請更正為只有指令執行成功才會延長」 |
 | v0.46.0 | 2026-12-19 | 單元測試 prod／lab 各 419 全過；模擬器 VHTest 實測：不說話 62 秒關、說指令後剛好 3 分鐘後關、不自動關閉 75 秒仍開 | 指令模式自動關閉：CommandAutoOff（純計算）＋CommandService 用 Handler 排期限；打開＝現在＋idle（預設 1 分），說指令（非 Ignored）＝max(期限, 現在＋extend)（預設 3 分）；暫停（對話、通話）中不關，恢復時期限至少再給 idle；設定 commandIdleMinutes（0＝不自動關閉）、commandExtendMinutes，設定頁「自動關閉」兩排選項，改了從現在重新計時 | 倬 2026-12-19：開了 1 分鐘沒指令就關，說了指令延 3 分鐘，兩個時間可自訂 |
 | v0.45.1 | 2026-12-19 | 單元測試 prod／lab 各 410 項全過（新增 IntentRouterTest 13 項）；assembleRelease（prod＋lab）過；模擬器新舊版 12 句回覆逐字相同；實機未驗 | 本機句型判斷搬成路由表 `agent/IntentRouter.kt` 的 `RULES`（15 條，順序與舊程式相同）；`Orchestrator.routeTo` 執行，回 null＝放手給下一條；改順序、加句型只改表並補 IntentRouterTest 例句 | 最近幾版的錯多是句型互搶（v0.44.1、v0.44.2、v0.10.1、v0.5.1），順序藏在 if 鏈裡看不出來；倬 2026-12-19 決定先做 |
 | v0.45.0 | 2026-12-19 | 單元測試 prod 397 項全過；assembleRelease（prod＋lab）、assembleProdDebug 過；實機未驗 | android-auto-backup 1.1.0 → 1.2.0：新增 `tw.hoonsor.backup.BackupTriggerProvider`（`${applicationId}.hoonsorbackup`，signature 權限 tw.hoonsor.permission.AGENT），同簽章 App 用 `ContentResolver.call` 的 `run`／`status` 叫它立即備份、回報狀態 | Hoonsor Launcher（108 號）儀表板要一鍵叫倬所有自己的 App 備份 |
@@ -235,6 +236,12 @@
 - [x] APP 內 Log 與匯出｜app/src/main/java/tw/hoonsor/log/｜所有自建 APP 都要 → 已回收為 android-logkit@1.0.0（2026-12-05）
 
 ## 交接紀錄
+
+### 2026-12-20／電腦 A（v0.46.1 只有成功才延長）
+- 完成：CommandAutoOff.counts 改成只認 CommandOutcome.Done；測試、設定頁文字、說明書、FEATURES 同步。
+- 決定：倬指定只有執行成功才延長（取代 v0.46.0 的「成功／失敗／沒執行都算」）。
+- 驗證：單元測試；v0.46.0 模擬器實測用的「打開手電筒」本來就是成功，延長行為不變，未重跑模擬器。
+- 未驗：實機（待驗 102）。
 
 ### 2026-12-19／電腦 A（v0.46.0 指令模式自動關閉）
 - 完成：CommandAutoOff（純計算）＋CommandService 以 Handler 排關閉期限；Settings.commandIdleMinutes（預設 1，0＝不自動關閉）、commandExtendMinutes（預設 3）；設定 › 指令模式「自動關閉」兩排選項；說明書、FEATURES F42a；CommandAutoOffTest 9 項。

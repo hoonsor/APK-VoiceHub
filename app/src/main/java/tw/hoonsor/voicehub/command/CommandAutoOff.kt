@@ -4,7 +4,7 @@ package tw.hoonsor.voicehub.command
  * 指令模式自動關閉的期限計算（v0.46.0，倬 2026-12-19）。
  *
  * - 打開指令模式：期限＝現在＋[idleMs]（預設 1 分鐘）。
- * - 說了指令（成功、失敗、要確認都算；「不是指令」不算，避免旁人講話一直延長）：
+ * - 指令執行成功（v0.46.1 倬 2026-12-20：只有成功才算；失敗、沒執行、「不是指令」都不延長）：
  *   期限＝max(原期限, 現在＋[extendMs])（預設 3 分鐘）。例：開啟後 45 秒說指令 → 3 分 45 秒關閉。
  * - 暫停中（對話畫面、通話）不關；恢復收音時期限至少再給 [idleMs]。
  * - [idleMs] ≤ 0 代表不自動關閉，期限回 [NEVER]。
@@ -33,9 +33,9 @@ object CommandAutoOff {
     /** 設定改了：從現在重新算一次 idle */
     fun onSettingsChanged(now: Long, idleMs: Long): Long = if (idleMs <= 0) NEVER else now + idleMs
 
-    /** 指令是否算數（會延長期限） */
+    /** 指令是否算數（會延長期限）：只有執行成功 */
     fun counts(outcome: tw.hoonsor.voicehub.agent.Orchestrator.CommandOutcome): Boolean =
-        outcome !is tw.hoonsor.voicehub.agent.Orchestrator.CommandOutcome.Ignored
+        outcome is tw.hoonsor.voicehub.agent.Orchestrator.CommandOutcome.Done
 
     fun label(min: Int): String = if (min <= 0) "不自動關閉" else "$min 分鐘"
 }

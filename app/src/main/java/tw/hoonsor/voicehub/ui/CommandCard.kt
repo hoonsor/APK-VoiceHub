@@ -79,11 +79,11 @@ fun CommandModeCard() {
             CommandService.instance?.autoOffSettingsChanged()
         }
         if (idleMin > 0) {
-            Text("說了指令後，延長到幾分鐘後才關閉", color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
+            Text("指令執行成功後，延長到幾分鐘後才關閉", color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
             ChipRow(CommandAutoOff.EXTEND_CHOICES.map { it.toString() to CommandAutoOff.label(it) }, extendMin.toString()) {
                 extendMin = it.toInt(); s.commandExtendMinutes = extendMin
             }
-            Text("例：打開後 45 秒說了指令，之後都沒再說 → 在 45 秒＋$extendMin 分鐘時關閉；「不是指令」的話不算", color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+            Text("例：打開後 45 秒說的指令執行成功，之後都沒再說 → 在 45 秒＋$extendMin 分鐘時關閉；執行失敗、沒執行、「不是指令」都不延長", color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
         }
         // 倬 2026-12-14 已調好並改成預設值，調整區先隱藏；要再調時把 SHOW_CAPSULE_TUNING 改成 true
         if (SHOW_CAPSULE_TUNING) CapsuleStyleSection()

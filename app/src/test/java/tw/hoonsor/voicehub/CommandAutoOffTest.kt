@@ -53,11 +53,11 @@ class CommandAutoOffTest {
         assertEquals(20 + idle, CommandAutoOff.onStart(NEVER, 20, idle))
     }
 
-    @Test fun onlyRealCommandsCount() {
+    @Test fun onlySuccessfulCommandsCount() {
         assertFalse(CommandAutoOff.counts(CommandOutcome.Ignored))
         assertTrue(CommandAutoOff.counts(CommandOutcome.Done("ok")))
-        assertTrue(CommandAutoOff.counts(CommandOutcome.Failed("x")))
-        assertTrue(CommandAutoOff.counts(CommandOutcome.Blocked("y")))
+        assertFalse(CommandAutoOff.counts(CommandOutcome.Failed("x")))
+        assertFalse(CommandAutoOff.counts(CommandOutcome.Blocked("y")))
     }
 
     @Test fun labels() {

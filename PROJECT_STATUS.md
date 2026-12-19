@@ -30,6 +30,7 @@
 ## 版本歷程
 | 版本 | 日期 | commit | 變更 | 為什麼 |
 |---|---|---|---|---|
+| v0.46.0 | 2026-12-19 | 單元測試 prod／lab 各 419 全過；模擬器 VHTest 實測：不說話 62 秒關、說指令後剛好 3 分鐘後關、不自動關閉 75 秒仍開 | 指令模式自動關閉：CommandAutoOff（純計算）＋CommandService 用 Handler 排期限；打開＝現在＋idle（預設 1 分），說指令（非 Ignored）＝max(期限, 現在＋extend)（預設 3 分）；暫停（對話、通話）中不關，恢復時期限至少再給 idle；設定 commandIdleMinutes（0＝不自動關閉）、commandExtendMinutes，設定頁「自動關閉」兩排選項，改了從現在重新計時 | 倬 2026-12-19：開了 1 分鐘沒指令就關，說了指令延 3 分鐘，兩個時間可自訂 |
 | v0.45.1 | 2026-12-19 | 單元測試 prod／lab 各 410 項全過（新增 IntentRouterTest 13 項）；assembleRelease（prod＋lab）過；模擬器新舊版 12 句回覆逐字相同；實機未驗 | 本機句型判斷搬成路由表 `agent/IntentRouter.kt` 的 `RULES`（15 條，順序與舊程式相同）；`Orchestrator.routeTo` 執行，回 null＝放手給下一條；改順序、加句型只改表並補 IntentRouterTest 例句 | 最近幾版的錯多是句型互搶（v0.44.1、v0.44.2、v0.10.1、v0.5.1），順序藏在 if 鏈裡看不出來；倬 2026-12-19 決定先做 |
 | v0.45.0 | 2026-12-19 | 單元測試 prod 397 項全過；assembleRelease（prod＋lab）、assembleProdDebug 過；實機未驗 | android-auto-backup 1.1.0 → 1.2.0：新增 `tw.hoonsor.backup.BackupTriggerProvider`（`${applicationId}.hoonsorbackup`，signature 權限 tw.hoonsor.permission.AGENT），同簽章 App 用 `ContentResolver.call` 的 `run`／`status` 叫它立即備份、回報狀態 | Hoonsor Launcher（108 號）儀表板要一鍵叫倬所有自己的 App 備份 |
 | v0.44.2 | 2026-12-18 | 單元測試 prod／lab 全過（DispatchTest 新增名稱夾中間的正反例）；實機未驗 | 開專案接受「新增一個〈名稱〉專案」（名稱夾在動詞和「專案」中間，「專案」後要是句尾或標點） | 倬第二次實測「新增一個計算機APP專案」沒對上，被 AI 記成專案筆記 |
@@ -213,6 +214,8 @@
 100. [ ] （v0.42.0：分享 › 學習（重現））YouTube APP 任一影片按「分享」→ 選「語音總控／分享給專案學習」→ 選「學習（重現）」：出現「同時把這個頻道加進新知雷達訂閱」（已打開）、「補充說明」，沒有「不含個資」開關 → 按「送出學習單」→ Toast「已送出學習單 #N，電腦 A 約 15 分鐘內開始重現」；派工網站第 N 號單 text 第 1 行是 `【重現】網址`、有「訂閱頻道：是」「來源：手機分享」。關 Tailscale 再分享一次 → Toast「連不上派工收件匣，先存著…」，開 Tailscale 後打開對話畫面會補送。非 YouTube 網址（瀏覽器分享）不會出現訂閱開關、送出的是「訂閱頻道：否」。測完不要的單到派工網站按「取消」
 101. [ ] （v0.44.0：給桌面儀表板的浮動視窗開關）裝好語音總控 v0.44.0 與有儀表板的 Hoonsor Launcher：儀表板顯示「按鈕面板」「指令模式」目前開或關；點按鈕面板 → 面板出現、儀表板變「開」，再點 → 面板消失；點指令模式 → 上方膠囊出現（約 1 秒內），再點 → 膠囊消失。把語音總控的「顯示在其他應用程式上層」關掉後，儀表板的按鈕面板顯示不能開與原因、點了不會跳出授權頁。對話裡說「列出浮動視窗」AI 不會用到這兩個動作
 
+102. [ ] （v0.46.0）開指令模式後什麼都不說 → 約 1 分鐘後膠囊消失、設定頁指令模式變成關；再開一次，30 秒內說「打開手電筒」之後不說話 → 約 3 分 30 秒才關。設定 › 指令模式 › 自動關閉 改成「不自動關閉」→ 開著不會自己關
+
 ## 已知問題
 - 模擬器（API 37）已驗證：對話畫面、測試台、app_list、alarm_set（交給倬的鬧鐘 APP 成功新增 00:00）、離線模式開 YouTube、查單與派工連不上分支。模擬器不在 Tailscale 內，派工成功分支未在裝置上驗證（電腦端 `/api/health` 正常）
 - ACTION_SET_ALARM 的 SKIP_UI 是否被尊重取決於處理的時鐘 APP（倬的鬧鐘 APP 會開畫面）
@@ -232,6 +235,14 @@
 - [x] APP 內 Log 與匯出｜app/src/main/java/tw/hoonsor/log/｜所有自建 APP 都要 → 已回收為 android-logkit@1.0.0（2026-12-05）
 
 ## 交接紀錄
+
+### 2026-12-19／電腦 A（v0.46.0 指令模式自動關閉）
+- 完成：CommandAutoOff（純計算）＋CommandService 以 Handler 排關閉期限；Settings.commandIdleMinutes（預設 1，0＝不自動關閉）、commandExtendMinutes（預設 3）；設定 › 指令模式「自動關閉」兩排選項；說明書、FEATURES F42a；CommandAutoOffTest 9 項。
+- 決定：只有「成功／失敗／沒執行」算指令，「不是指令」不延長（旁人講話會一直延下去）；延長規則是 max(原期限, 現在＋延長)，只延不縮；對話畫面、通話中暫停時不關，恢復收音時期限至少再給「打開後」那段時間；在設定頁改時間會從現在重新計時。
+- 放棄：每句聽到的話都延長（背景人聲會讓它永遠不關）。
+- 驗證：模擬器開啟後不說話 → 62 秒關；20 秒時餵「打開手電筒」音檔（除錯 command_feed）→ 指令後剛好 3:00 關（開啟後 3:23）；選「不自動關閉」→ 75 秒仍開，改回 1 分鐘 → 62 秒關。
+- 環境注意：Gradle 背景程序因虛擬記憶體不足兩次當掉，改用 `--no-daemon "-Dorg.gradle.jvmargs=-Xmx1536m" -Pkotlin.compiler.execution.strategy=in-process`；模擬器上「停一下」LAB 版會跳出護眼畫面擋住點擊，測試前先 `am force-stop tw.hoonsor.pause.lab`。
+- 未驗：實機（待驗 102）。
 
 ### 2026/12/19／電腦 A（v0.45.1 本機句型路由表，分支 refactor/intent-router）
 - 完成：`Orchestrator.handle` 裡一長串本機句型判斷，搬成 `agent/IntentRouter.kt` 的路由表 `RULES`（15 條，每條有 id、名稱、為什麼排這裡）；執行搬到 `Orchestrator.routeTo`，處理器回 null＝放手給下一條對上的規則。待回答的追問（確認、第幾個、好了嗎、派工內容）仍在 handle 開頭，因為它們看的是狀態。指令模式 `command()` 沒動（它只用自訂→方格→常用三條）。版本 0.45.1。

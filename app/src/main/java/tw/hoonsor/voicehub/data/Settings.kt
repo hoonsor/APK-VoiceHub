@@ -116,6 +116,15 @@ class Settings(context: Context) {
         get() = p.getBoolean("commandSpeak", true)
         set(v) = p.edit().putBoolean("commandSpeak", v).apply()
 
+    /** 指令模式打開後幾分鐘沒說指令就自動關閉；0＝不自動關閉（倬 2026-12-19，預設 1） */
+    var commandIdleMinutes: Int
+        get() = p.getInt("commandIdleMinutes", tw.hoonsor.voicehub.command.CommandAutoOff.DEF_IDLE_MIN)
+        set(v) = p.edit().putInt("commandIdleMinutes", v).apply()
+    /** 說了指令後關閉期限延長到幾分鐘後（預設 3） */
+    var commandExtendMinutes: Int
+        get() = p.getInt("commandExtendMinutes", tw.hoonsor.voicehub.command.CommandAutoOff.DEF_EXTEND_MIN)
+        set(v) = p.edit().putInt("commandExtendMinutes", v).apply()
+
     var volumeScreenOffMinutes: Int
         get() = p.getInt("volumeScreenOffMinutes", 0)
         set(v) = p.edit().putInt("volumeScreenOffMinutes", v).apply()

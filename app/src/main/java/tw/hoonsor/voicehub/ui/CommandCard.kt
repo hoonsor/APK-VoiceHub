@@ -30,7 +30,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import tw.hoonsor.voicehub.Graph
 import tw.hoonsor.voicehub.R
+import tw.hoonsor.voicehub.command.CommandAutoOff
 import tw.hoonsor.voicehub.command.CommandEngine
+import tw.hoonsor.voicehub.command.CommandService
 import tw.hoonsor.voicehub.command.CommandMode
 import tw.hoonsor.voicehub.command.CommandTileService
 import tw.hoonsor.voicehub.command.OfflineAsr
@@ -67,6 +69,21 @@ fun CommandModeCard() {
         var speak by remember { mutableStateOf(s.commandSpeak) }
         ToggleRow("唸出查詢結果", "說「唸今日行程」這類查詢時把結果唸出來（用手機內建語音，唸的時候不收音）；關掉只在膠囊顯示文字", speak) {
             speak = it; s.commandSpeak = it
+        }
+        var idleMin by remember { mutableIntStateOf(s.commandIdleMinutes) }
+        var extendMin by remember { mutableIntStateOf(s.commandExtendMinutes) }
+        Text("自動關閉", color = C.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+        Text("打開後多久沒說指令就關閉", color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 6.dp))
+        ChipRow(CommandAutoOff.IDLE_CHOICES.map { it.toString() to CommandAutoOff.label(it) }, idleMin.toString()) {
+            idleMin = it.toInt(); s.commandIdleMinutes = idleMin
+            CommandService.instance?.autoOffSettingsChanged()
+        }
+        if (idleMin > 0) {
+            Text("說了指令後，延長到幾分鐘後才關閉", color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
+            ChipRow(CommandAutoOff.EXTEND_CHOICES.map { it.toString() to CommandAutoOff.label(it) }, extendMin.toString()) {
+                extendMin = it.toInt(); s.commandExtendMinutes = extendMin
+            }
+            Text("例：打開後 45 秒說了指令，之後都沒再說 → 在 45 秒＋$extendMin 分鐘時關閉；「不是指令」的話不算", color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
         }
         // 倬 2026-12-14 已調好並改成預設值，調整區先隱藏；要再調時把 SHOW_CAPSULE_TUNING 改成 true
         if (SHOW_CAPSULE_TUNING) CapsuleStyleSection()

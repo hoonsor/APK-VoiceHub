@@ -56,6 +56,35 @@ class CommandService : Service() {
 
     private val audioMode = AudioManager.OnModeChangedListener { main.post { refresh() } }
 
+    /** 自動關閉期限（elapsedRealtime 毫秒），見 [CommandAutoOff] */
+    private var autoOffAt = 0L
+    private var paused = false
+    private val autoOffCheck = Runnable { checkAutoOff() }
+
+    private fun idleMs() = CommandAutoOff.minutesToMs(Graph.settings.commandIdleMinutes)
+    private fun extendMs() = CommandAutoOff.minutesToMs(Graph.settings.commandExtendMinutes)
+
+    private fun scheduleAutoOff(at: Long) {
+        autoOffAt = at
+        main.removeCallbacks(autoOffCheck)
+        if (at == CommandAutoOff.NEVER) return
+        main.postDelayed(autoOffCheck, (at - SystemClock.elapsedRealtime()).coerceAtLeast(0) + 50)
+    }
+
+    private fun checkAutoOff() {
+        val now = SystemClock.elapsedRealtime()
+        if (autoOffAt == CommandAutoOff.NEVER) return
+        if (now < autoOffAt) { scheduleAutoOff(autoOffAt); return }
+        if (paused) return // 暫停中不關；恢復收音時 refresh() 會重新排期限
+        CommandMode.log("自動關閉（${Graph.settings.commandIdleMinutes} 分鐘／延長 ${Graph.settings.commandExtendMinutes} 分鐘內沒有指令）")
+        CommandMode.stop(this)
+    }
+
+    /** 設定頁改了自動關閉時間：從現在重新計時 */
+    fun autoOffSettingsChanged() {
+        scheduleAutoOff(CommandAutoOff.onSettingsChanged(SystemClock.elapsedRealtime(), idleMs()))
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -78,6 +107,7 @@ class CommandService : Service() {
         if (bubble == null) bubble = newIndicator()
         bubble?.show()
         tw.hoonsor.voicehub.wake.WakeFeature.refresh() // 喚醒詞讓出麥克風，改由指令模式聽「嘿賈維斯」
+        scheduleAutoOff(CommandAutoOff.onStart(autoOffAt, SystemClock.elapsedRealtime(), idleMs()))
         refresh()
         CommandMode.log("開啟（${CommandEngine.of(Graph.settings.commandEngine).label}）")
         tile()
@@ -89,6 +119,7 @@ class CommandService : Service() {
         tw.hoonsor.log.HLog.i("Service", "指令模式服務停止")
         instance = null
         running = false
+        main.removeCallbacks(autoOffCheck)
         runCatching { getSystemService(AudioManager::class.java).removeOnModeChangedListener(audioMode) }
         bubble?.hide()
         bubble = null
@@ -131,6 +162,9 @@ class CommandService : Service() {
     fun refresh() {
         val inCall = getSystemService(AudioManager::class.java).mode.let { it == AudioManager.MODE_IN_CALL || it == AudioManager.MODE_IN_COMMUNICATION }
         val listen = CommandRules.shouldListen(Graph.settings.commandOn, CommandMode.assistantOpen, inCall)
+        val wasPaused = paused
+        paused = !listen
+        if (listen && wasPaused) scheduleAutoOff(CommandAutoOff.onStart(autoOffAt, SystemClock.elapsedRealtime(), idleMs()))
         if (listen) {
             startListening()
             bubble?.setPausedReason(null)
@@ -293,6 +327,9 @@ class CommandService : Service() {
             is CommandOutcome.Done -> BubbleState.SUCCESS to outcome.summary.ifBlank { "完成" }
             is CommandOutcome.Failed -> BubbleState.FAILED to "失敗：${outcome.message}"
             is CommandOutcome.Blocked -> BubbleState.BLOCKED to "沒執行：${outcome.reason}"
+        }
+        if (CommandAutoOff.counts(outcome)) {
+            scheduleAutoOff(CommandAutoOff.onCommand(autoOffAt, SystemClock.elapsedRealtime(), idleMs(), extendMs()))
         }
         bubble?.setLast(heard, result)
         // 先回到持續狀態「在聽」，再閃結果色：閃完圓點會回到閃之前的持續狀態（不能停在「處理中」）

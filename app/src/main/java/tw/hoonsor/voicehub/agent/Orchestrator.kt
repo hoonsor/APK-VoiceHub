@@ -13,11 +13,9 @@ import tw.hoonsor.voicehub.ai.PlannedCall
 import tw.hoonsor.voicehub.ai.Planner
 import tw.hoonsor.voicehub.data.Settings
 import tw.hoonsor.voicehub.dispatch.DispatchTrigger
-import tw.hoonsor.voicehub.calendar.CalendarTrigger
 import tw.hoonsor.voicehub.calendar.CalendarVoice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
 import java.time.LocalDateTime
 
 /**
@@ -205,84 +203,19 @@ class Orchestrator(
             val text = waiting.copy(text = utterance.trim()).payload
             return runDirect(utterance, "dispatch_send", JSONObject().put("text", text), onEvent)
         }
-        DispatchTrigger.statusQuery(utterance)?.let { id ->
-            return runDirect(utterance, "dispatch_status", JSONObject().put("id", id), onEvent)
+        // 本機句型：順序與理由都寫在路由表 IntentRouter.RULES。處理器放手（回 null）就換下一條對上的規則，全部放手才問 AI
+        val cur = sessionCtx.current
+        val input = IntentRouter.Input(
+            utterance = utterance,
+            now = LocalDateTime.now(),
+            places = Places.parse(settings.places),
+            customMatched = customCall(utterance) != null,
+            hasCurrentSession = sessionCtx.hasCurrent,
+            currentSessionNames = cur?.let { listOf(it.title) + it.aliases }.orEmpty(),
+        )
+        for (hit in IntentRouter.matches(input)) {
+            routeTo(utterance, hit.route, onEvent)?.let { return it }
         }
-        if (DispatchTrigger.listQuery(utterance)) {
-            return runDirect(utterance, "dispatch_status", JSONObject(), onEvent)
-        }
-        // 語音總機（電腦 A 的 Claude 對話狀況）：本機判斷句型、不經 AI。回覆可能含公務內容 → 只用內建 TTS、不進對話紀錄（D3）
-        // 要排在派工觸發詞之前：「利姆路專案做到哪」開頭是「利姆路」。自訂語音指令完全符合時讓給自訂指令
-        if (customCall(utterance) == null) {
-            // 「切換至鍵盤視窗，告訴我目前狀況」「打開鍵盤視窗」「把它的暱稱設成鍵盤」（v0.40.0）
-            tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.command(utterance)?.let { c ->
-                return bridgeCommand(utterance, c, onEvent)
-            }
-            // 「跟語音總控說：把測試跑一遍」「跟它說…」（它＝目前對話）：接續電腦 A 上的對話（電腦端會先唸回、等確認才送）
-            tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.message(utterance)?.let { m ->
-                onEvent(Event.PhaseChanged(Phase.EXECUTING))
-                messageTarget = m.target
-                val q = statusQuery(m.target)
-                rememberBridge { bridge.askForAnswer(q) }      // 不重送訊息，只問狀況
-                return bridgeReply(utterance, bridge.sendMessage(m))
-            }
-            tw.hoonsor.voicehub.bridge.SessionBridgeTrigger.parse(utterance)?.let { q ->
-                return askBridge(utterance, q, onEvent)
-            }
-            // 「問它〈問題〉」「幫我查〈問題〉」「問一下鍵盤〈問題〉」：電腦上的 Claude 讀檔回答（第二層，v0.41.0）。
-            // 不受「讓 AI 看電腦對話內容」開關影響（回答的是電腦上的 Claude，不是手機的 AI）
-            val cur = sessionCtx.current
-            tw.hoonsor.voicehub.bridge.SessionBridgeAsk.parse(utterance, sessionCtx.hasCurrent, cur?.let { listOf(it.title) + it.aliases }.orEmpty())?.let { a ->
-                return askComputer(utterance, a.question, a.target, onEvent)
-            }
-        }
-        DispatchTrigger.parse(utterance)?.let { req ->
-            if (req.text.isEmpty()) {
-                awaitingDispatch = req
-                val ask = if (req.planning) "好，請說你的想法，想做什麼、給誰用都可以。" else "好，要派什麼工？請直接說需求。"
-                return remember(utterance, Reply(ask, expectsAnswer = true))
-            }
-            if (req.planning) return planProject(utterance, req.text, onEvent)
-            return runDirect(utterance, "dispatch_send", JSONObject().put("text", req.payload), onEvent)
-        }
-
-        // 「行事曆新增明天下午兩點考績會」「把明天的考績會改到三點」「取消後天的朝會」：手機上解析，先確認再寫入
-        when (val p = withContext(Dispatchers.IO) { calendarVoice.plan(utterance) }) {
-            is CalendarVoice.Ask -> {
-                calPending = p.op
-                return remember(utterance, Reply(p.text, expectsAnswer = true, confirming = true, private = true))
-            }
-            is CalendarVoice.Say -> return remember(utterance, Reply(p.text, expectsAnswer = p.retry, private = true))
-            null -> Unit
-        }
-
-        // 「明天有什麼行程」：行事曆內容只在手機上整理，不經 AI
-        CalendarTrigger.parse(utterance, LocalDate.now())?.let { day ->
-            return runDirect(utterance, "calendar_agenda", JSONObject().put("day", day), onEvent)
-        }
-
-        // 「回家」這類常用地點不用問 AI，直接導航（省掉一次 AI 往返）
-        Places.shortcut(utterance, Places.parse(settings.places))?.let { name ->
-            return runDirect(utterance, "map_navigate", JSONObject().put("destination", name), onEvent)
-        }
-        // 「去＋地點」直接用預設交通方式（機車）導航，不讓 AI 誤判成待辦事項
-        Places.goTo(utterance)?.let { place ->
-            return runDirect(utterance, "map_navigate", JSONObject().put("destination", place), onEvent)
-        }
-
-        // 「開啟／關閉指令模式」不問 AI：要快，沒網路也能開（倬 2026-12-03）
-        tw.hoonsor.voicehub.command.CommandRules.modeSwitchCommand(utterance)?.let { on ->
-            return runDirect(utterance, if (on) "command_mode_on" else "command_mode_off", JSONObject(), onEvent)
-        }
-
-        // 倬自己定的說法：完全符合就直接執行綁定的動作，不問 AI（要確認的動作照樣會問）
-        customCall(utterance)?.let { call -> return runFast(utterance, call, onEvent) }
-
-        // 手勢精靈的方格點擊（「開啟點擊功能」「點擊 5 之 9」）不問 AI：要快，AI 連不上時也要能用
-        gridCall(utterance)?.let { call -> return runFast(utterance, call, onEvent) }
-
-        // 常用的簡單指令不問 AI（開 APP、音量、手電筒、計時、今天的鬧鐘…）
-        fastCall(utterance)?.let { call -> return runFast(utterance, call, onEvent) }
 
         onEvent(Event.PhaseChanged(Phase.THINKING))
         val base = mutableListOf(ChatMessage("system", Planner.systemPrompt(registry.catalogs.value, LocalDateTime.now(), Places.parse(settings.places).keys)))
@@ -448,6 +381,59 @@ class Orchestrator(
         return CommandOutcome.Done(localSummary(results), speak = readOnly)
     }
 
+    /**
+     * 路由表（[IntentRouter.RULES]）對上的規則在這裡執行。回 null＝放手：句子對上了但現在做不了，交給下一條對上的規則。
+     * 語音總機的回覆可能含公務內容：只用內建 TTS、不進對話紀錄（D3，見 bridgeReply）。
+     */
+    private suspend fun routeTo(utterance: String, route: IntentRouter.Route, onEvent: (Event) -> Unit): Reply? = when (route) {
+        is IntentRouter.Route.DispatchStatus -> runDirect(utterance, "dispatch_status", JSONObject().put("id", route.id), onEvent)
+        IntentRouter.Route.DispatchList -> runDirect(utterance, "dispatch_status", JSONObject(), onEvent)
+        // 「切換至鍵盤視窗，告訴我目前狀況」「打開鍵盤視窗」「把它的暱稱設成鍵盤」（v0.40.0）
+        is IntentRouter.Route.BridgeCommand -> bridgeCommand(utterance, route.command, onEvent)
+        // 「跟語音總控說：把測試跑一遍」「跟它說…」（它＝目前對話）：接續電腦 A 上的對話（電腦端會先唸回、等確認才送）
+        is IntentRouter.Route.BridgeMessage -> {
+            val m = route.message
+            onEvent(Event.PhaseChanged(Phase.EXECUTING))
+            messageTarget = m.target
+            val q = statusQuery(m.target)
+            rememberBridge { bridge.askForAnswer(q) }      // 不重送訊息，只問狀況
+            bridgeReply(utterance, bridge.sendMessage(m))
+        }
+        is IntentRouter.Route.BridgeQuery -> askBridge(utterance, route.query, onEvent)
+        // 「問它〈問題〉」：電腦上的 Claude 讀檔回答（第二層，v0.41.0）。不受「讓 AI 看電腦對話內容」開關影響（回答的是電腦上的 Claude）
+        is IntentRouter.Route.BridgeAsk -> askComputer(utterance, route.ask.question, route.ask.target, onEvent)
+        is IntentRouter.Route.Dispatch -> {
+            val req = route.request
+            when {
+                req.text.isEmpty() -> {
+                    awaitingDispatch = req
+                    val ask = if (req.planning) "好，請說你的想法，想做什麼、給誰用都可以。" else "好，要派什麼工？請直接說需求。"
+                    remember(utterance, Reply(ask, expectsAnswer = true))
+                }
+                // 專案規劃：直接請電腦 A 開新專案（連不到才退回收件匣）
+                req.planning -> planProject(utterance, req.text, onEvent)
+                else -> runDirect(utterance, "dispatch_send", JSONObject().put("text", req.payload), onEvent)
+            }
+        }
+        // 「行事曆新增明天下午兩點考績會」「把明天的考績會改到三點」「取消後天的朝會」：手機上解析，先確認再寫入
+        IntentRouter.Route.CalendarEdit -> when (val p = withContext(Dispatchers.IO) { calendarVoice.plan(utterance) }) {
+            is CalendarVoice.Ask -> {
+                calPending = p.op
+                remember(utterance, Reply(p.text, expectsAnswer = true, confirming = true, private = true))
+            }
+            is CalendarVoice.Say -> remember(utterance, Reply(p.text, expectsAnswer = p.retry, private = true))
+            null -> null    // 沒權限而且沒講「行事曆」：放手
+        }
+        is IntentRouter.Route.CalendarAgenda -> runDirect(utterance, "calendar_agenda", JSONObject().put("day", route.day), onEvent)
+        is IntentRouter.Route.PlaceShortcut -> runDirect(utterance, "map_navigate", JSONObject().put("destination", route.name), onEvent)
+        is IntentRouter.Route.PlaceGoTo -> runDirect(utterance, "map_navigate", JSONObject().put("destination", route.place), onEvent)
+        is IntentRouter.Route.CommandMode -> runDirect(utterance, if (route.on) "command_mode_on" else "command_mode_off", JSONObject(), onEvent)
+        // 要確認的自訂動作照樣會問（runFast 遇到 NEEDS_CONFIRMATION 走一般流程）
+        IntentRouter.Route.Custom -> customCall(utterance)?.let { runFast(utterance, it, onEvent) }
+        is IntentRouter.Route.Grid -> gridCallFor(route.call)?.let { runFast(utterance, it, onEvent) }
+        is IntentRouter.Route.Fast -> fastCallFor(route.call, utterance)?.let { runFast(utterance, it, onEvent) }
+    }
+
     /** 自訂語音指令（設定 › 自訂語音指令）：說法完全符合才算 */
     private fun customCall(utterance: String): PlannedCall? {
         val c = tw.hoonsor.voicehub.command.CustomCommands.match(utterance, tw.hoonsor.voicehub.command.CustomCommands.parse(settings.customCommands))
@@ -465,8 +451,9 @@ class Orchestrator(
         plan.copy(calls = plan.calls.map { AlarmRouting.adjust(it, registry.catalogs.value, utterance) })
 
     /** 本機就能確定的指令；開 APP 要找得到很像的 APP 才算 */
-    private fun fastCall(utterance: String): PlannedCall? {
-        val c = FastPath.match(utterance) ?: return null
+    private fun fastCall(utterance: String): PlannedCall? = FastPath.match(utterance)?.let { fastCallFor(it, utterance) }
+
+    private fun fastCallFor(c: OfflineParser.Call, utterance: String): PlannedCall? {
         if (c.action == "app_open") {
             val entry = FastPath.confidentApp(c.params.getString("name"), runCatching { registry.builtin.launchableApps() }.getOrDefault(emptyList()))
                 ?: return null
@@ -480,8 +467,9 @@ class Orchestrator(
      * 方格句型：手機上有開放 grid_* 動作的 APP（手勢精靈）才走這裡，沒有就照常交給 AI。
      * 正式版與 LAB 版都裝時用正式版。
      */
-    private suspend fun gridCall(utterance: String): PlannedCall? {
-        val c = GridPhrase.match(utterance) ?: return null
+    private suspend fun gridCall(utterance: String): PlannedCall? = GridPhrase.match(utterance)?.let { gridCallFor(it) }
+
+    private suspend fun gridCallFor(c: OfflineParser.Call): PlannedCall? {
         fun owner() = registry.catalogs.value.filter { !it.builtin && it.action(c.action) != null }
             .sortedBy { if (it.packageName.endsWith(".lab") || it.packageName.endsWith(".debug")) 1 else 0 }
             .firstOrNull()

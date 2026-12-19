@@ -63,9 +63,10 @@ docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直�
   - 本機：`python tools/manual_coverage_check.py --local D:\dev`
 
 ### 一句話的處理流程（Orchestrator）
-1. 有待確認動作 → 是／否判斷
-2. **派工**：`DispatchTrigger` 本機判斷觸發詞 → 原話直送，不經 AI；查單（「第 N 號單進度」）也直達
-3. AI 規劃：主力 MiniMax → 備援 Groq → 離線句型（`OfflineParser`）。在這之前，手勢精靈的方格句型（`GridPhrase`）與常用簡單指令（`FastPath`）直接執行、不問 AI；方格句型只在手機上有開放 grid_* 動作的 APP 時才走，正式版與 LAB 版都裝時用正式版。模型只輸出 `{"say","calls":[{target,action,params}]}`
+1. **待回答的追問**（看上一句留下的狀態，一定最優先）：接續對話等確認、語音總機問第幾個、「好了嗎」重問、行事曆等確定、動作等確定、只說「派工」後的內容
+2. **本機句型路由表** `agent/IntentRouter.kt` 的 `RULES`（v0.45.1）：由上往下比對，第一條對上的接手；處理器（`Orchestrator.routeTo`）做不了就回 null「放手」，換下一條也對上的規則。目前順序：查派工單 → 列派工單 → 語音總機四條（切換、接續、查狀況、問電腦；自訂指令完全符合時讓給它）→ 派工／專案規劃 → 行事曆新增修改刪除 → 查行程 → 常用地點 → 去＋地點 → 開關指令模式 → 自訂語音指令 → 方格 → 常用簡單指令。每條的理由寫在規則的 `note`
+   - **改順序、加句型只改 `RULES`，並在 `IntentRouterTest` 補「例句 → 規則」**；搶到別的規則測試會紅。歷史上搶錯的句子都在那裡
+3. AI 規劃：主力 MiniMax → 備援 Groq → 離線句型（`OfflineParser`）。模型只輸出 `{"say","calls":[{target,action,params}]}`
 4. 依序執行 calls；`NEEDS_CONFIRMATION` 先問、`NEEDS_UI` 開畫面、`AMBIGUOUS` 請倬選、失敗就停
 5. 全部成功且是簡單動作 → 直接用各動作 summary 回覆（省一次 AI 呼叫）；有失敗或要解讀查詢資料 → 再給 AI 一輪
 6. 有跳到其他 APP（`data.leavesApp`）→ 唸完後自動收起對話視窗

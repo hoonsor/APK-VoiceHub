@@ -1,6 +1,6 @@
 # PROJECT_STATUS — 語音總控（APK-VoiceHub）
 
-- 目前版本：v0.45.0（android-auto-backup 1.2.0：桌面儀表板一鍵備份；已合併 main，CI 發佈 latest）
+- 目前版本：v0.45.1（本機句型路由表 IntentRouter；只重構、行為不變）
 - 程式碼：`D:dev\APK-VoiceHub`；專案資料夾 `D:\01-Project\42-語音總控制APP`（CODE_LOCATION.txt 指過來）
 - 套件：`tw.hoonsor.voicehub`（LAB：`tw.hoonsor.voicehub.lab`）
 
@@ -30,6 +30,7 @@
 ## 版本歷程
 | 版本 | 日期 | commit | 變更 | 為什麼 |
 |---|---|---|---|---|
+| v0.45.1 | 2026-12-19 | 單元測試 prod／lab 各 410 項全過（新增 IntentRouterTest 13 項）；assembleRelease（prod＋lab）過；模擬器新舊版 12 句回覆逐字相同；實機未驗 | 本機句型判斷搬成路由表 `agent/IntentRouter.kt` 的 `RULES`（15 條，順序與舊程式相同）；`Orchestrator.routeTo` 執行，回 null＝放手給下一條；改順序、加句型只改表並補 IntentRouterTest 例句 | 最近幾版的錯多是句型互搶（v0.44.1、v0.44.2、v0.10.1、v0.5.1），順序藏在 if 鏈裡看不出來；倬 2026-12-19 決定先做 |
 | v0.45.0 | 2026-12-19 | 單元測試 prod 397 項全過；assembleRelease（prod＋lab）、assembleProdDebug 過；實機未驗 | android-auto-backup 1.1.0 → 1.2.0：新增 `tw.hoonsor.backup.BackupTriggerProvider`（`${applicationId}.hoonsorbackup`，signature 權限 tw.hoonsor.permission.AGENT），同簽章 App 用 `ContentResolver.call` 的 `run`／`status` 叫它立即備份、回報狀態 | Hoonsor Launcher（108 號）儀表板要一鍵叫倬所有自己的 App 備份 |
 | v0.44.2 | 2026-12-18 | 單元測試 prod／lab 全過（DispatchTest 新增名稱夾中間的正反例）；實機未驗 | 開專案接受「新增一個〈名稱〉專案」（名稱夾在動詞和「專案」中間，「專案」後要是句尾或標點） | 倬第二次實測「新增一個計算機APP專案」沒對上，被 AI 記成專案筆記 |
 | v0.44.1 | 2026-12-18 | 單元測試 prod／lab 全過（DispatchTest、LogicTest 新增案例）；實機未驗 | 開專案接受一般講法（開／建立／新增＋新專案或一個專案、「新專案，…」）；AI 沒照 JSON 格式回長段文字時照唸（上限 600 字），不再報「AI 回覆不是 JSON」 | 倬實測「請協助開立一個新專案。新專案是計算機APP」沒對上觸發詞，交給 MiniMax 後回長文字而報錯 |
@@ -231,6 +232,16 @@
 - [x] APP 內 Log 與匯出｜app/src/main/java/tw/hoonsor/log/｜所有自建 APP 都要 → 已回收為 android-logkit@1.0.0（2026-12-05）
 
 ## 交接紀錄
+
+### 2026/12/19／電腦 A（v0.45.1 本機句型路由表，分支 refactor/intent-router）
+- 完成：`Orchestrator.handle` 裡一長串本機句型判斷，搬成 `agent/IntentRouter.kt` 的路由表 `RULES`（15 條，每條有 id、名稱、為什麼排這裡）；執行搬到 `Orchestrator.routeTo`，處理器回 null＝放手給下一條對上的規則。待回答的追問（確認、第幾個、好了嗎、派工內容）仍在 handle 開頭，因為它們看的是狀態。指令模式 `command()` 沒動（它只用自訂→方格→常用三條）。版本 0.45.1。
+- 決定：只重構、不改行為，順序和舊程式逐條一樣。原因：最近幾版的錯（v0.44.1、v0.44.2、v0.10.1、v0.5.1）都是句型互搶，先讓順序看得見、有測試守住，之後再改順序。
+- 放棄：把追問狀態也放進表（要在比對時改狀態，表就不是純函式、不能用 JVM 測）；指令模式一起改（範圍外，之後可共用同一張表的子集）。
+- 驗證：新增 `IntentRouterTest` 13 項（含歷史上搶錯的句子），prod／lab 各 410 項全過；`assembleRelease`（prod＋lab，含 lint）過。模擬器 VHTest 用 LAB 文字注入，同一批 12 句（電量、手電筒、查單、列單、查行程、新增行程、去涮金鍋、利姆路專案做到哪、切換視窗、方格、天氣、新增專案筆記）餵給舊版（main 0b51df2）與新版，畫面上的回覆逐字相同。
+- 發現（未改，待倬決定）：說明書寫「自訂語音指令對話先比對」，但實際上只有語音總機四條會讓給它；派工、行事曆、地點、開關指令模式仍排在自訂指令前面（IntentRouterTest.customCommandWinsOverBridgeOnly 記錄目前行為）。
+- 未驗：實機（Reno 14F）；網路相關分支（派工成功、語音總機有回應、AI 有 key）在模擬器只驗了連不上的分支。
+- 下一步：倬決定自訂指令要不要排到最前面；之後新增句型照 AGENTS.md「一句話的處理流程」第 2 點做。
+- 環境：無新增環境變數或套件。
 
 ### 2026/12/19／電腦 A（v0.45.0 桌面儀表板一鍵備份）
 - 完成：用 `kit-add.ps1 android-auto-backup -Update` 升到 1.2.0（只新增 `BackupTriggerProvider.java`，AutoBackup／BackupJobService 沒變，沒有略過的檔）；Manifest 加 provider `${applicationId}.hoonsorbackup`（exported、permission tw.hoonsor.permission.AGENT、action tw.hoonsor.backup.TRIGGER）；AGENT 權限原本就有宣告，沒另外加。版本 0.45.0。

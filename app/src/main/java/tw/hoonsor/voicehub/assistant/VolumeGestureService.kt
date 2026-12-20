@@ -34,6 +34,7 @@ import tw.hoonsor.voicehub.voice.VolumeBindings
 import tw.hoonsor.voicehub.voice.VolumeGestureDispatcher
 import tw.hoonsor.voicehub.voice.VolumePattern
 import tw.hoonsor.voicehub.voice.VolumePatterns
+import tw.hoonsor.voicehub.voice.VolumeRestorePlan
 import tw.hoonsor.voicehub.voice.VolumeSpeed
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -53,6 +54,8 @@ class VolumeGestureCore(private val ctx: Context, private val source: String) {
     private var ignoreUntil = 0L
     /** 同一次按鍵會同時收到按鍵事件和音量廣播，有按鍵事件時忽略緊接著的廣播 */
     private var lastKeyAt = 0L
+    /** 手勢成功後還原音量的時機（ColorOS 可能放開按鍵才改音量，要等放開再還原） */
+    private val restorePlan = VolumeRestorePlan()
     private val main = Handler(Looper.getMainLooper())
     var enabled = true
 
@@ -82,6 +85,8 @@ class VolumeGestureCore(private val ctx: Context, private val source: String) {
 
     fun unregister() {
         main.removeCallbacks(settleTask)
+        main.removeCallbacks(applyRestore)
+        main.removeCallbacks(verifyRestore)
         runCatching { ctx.unregisterReceiver(receiver) }
     }
 
@@ -111,12 +116,21 @@ class VolumeGestureCore(private val ctx: Context, private val source: String) {
     fun onKey(dir: Int, eventTime: Long) {
         if (!enabled) return
         val now = SystemClock.elapsedRealtime()
+        // 已經還原過、又按了新的一下：是使用者要調音量，不再補設，以免跟他搶
+        if (restorePlan.keyDown()) main.removeCallbacks(verifyRestore)
         if (now < ignoreUntil || now < VolumeGestureService.selfAdjustUntil) return
         lastKeyAt = now
         // 換算成 elapsedRealtime，跟廣播用同一把尺
         val at = now - (SystemClock.uptimeMillis() - eventTime)
         val before = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         handle(before, before + dir, at, "按鍵${if (dir > 0) "加" else "減"}（音量 $before）")
+    }
+
+    /** 無障礙服務收到音量鍵放開：有等著的還原，等系統套用完這一下再還原 */
+    fun onKeyUp() {
+        val delay = restorePlan.keyUp() ?: return
+        main.removeCallbacks(applyRestore)
+        main.postDelayed(applyRestore, delay)
     }
 
     private fun handle(before: Int, after: Int, at: Long, what: String, observed: Boolean = false) {
@@ -157,14 +171,38 @@ class VolumeGestureCore(private val ctx: Context, private val source: String) {
         VolumeGestureService.log("[$source] $what：按法正確，叫出語音總控（${launch()}）")
     }
 
-    /** 把音量還原到這組按法第一下之前 */
+    /** 把音量還原到這組按法第一下之前；時機見 [VolumeRestorePlan] */
     private fun restore(original: Int) {
-        ignoreUntil = SystemClock.elapsedRealtime() + 1000
-        // 按鍵事件比音量變化早到，等系統把最後一下套用完再還原
-        main.postDelayed({
-            runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, original, 0) }
-            detector.sync(original)
-        }, 250)
+        main.removeCallbacks(applyRestore)
+        main.removeCallbacks(verifyRestore)
+        val delay = restorePlan.start(original)
+        ignoreUntil = SystemClock.elapsedRealtime() + restorePlan.ignoreMs
+        main.postDelayed(applyRestore, delay)
+    }
+
+    private val applyRestore: Runnable = Runnable {
+        main.removeCallbacks(applyRestore)
+        val target = restorePlan.target ?: return@Runnable
+        val now = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        restorePlan.apply(now)?.let { runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) } }
+        detector.sync(target)
+        val n = restorePlan.tries
+        VolumeGestureService.log("[$source] 還原音量：$now → $target${if (n > 1) "（第 $n 次）" else ""}")
+        ignoreUntil = SystemClock.elapsedRealtime() + restorePlan.verifyMs + 300
+        main.postDelayed(verifyRestore, restorePlan.verifyMs)
+    }
+
+    private val verifyRestore: Runnable = Runnable {
+        val target = restorePlan.target ?: return@Runnable
+        val now = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        when (restorePlan.verify(now)) {
+            VolumeRestorePlan.Verify.RETRY -> applyRestore.run()
+            VolumeRestorePlan.Verify.GAVE_UP -> {
+                VolumeGestureService.log("[$source] 還原音量沒成功：現在 $now，應為 $target")
+                detector.sync(now)
+            }
+            else -> detector.sync(now)
+        }
     }
 
     private fun launch(): String = AssistantLauncher.launch(ctx, VolumeGestureService::log)

@@ -39,6 +39,7 @@ class VolumeAccessibilityService : AccessibilityService() {
             else -> return false
         }
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) core?.onKey(dir, event.eventTime)
+        if (event.action == KeyEvent.ACTION_UP) core?.onKeyUp()
         return false // 不攔截，音量照常調整
     }
 

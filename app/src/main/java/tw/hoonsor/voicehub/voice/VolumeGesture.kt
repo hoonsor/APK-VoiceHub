@@ -95,3 +95,79 @@ class VolumeGestureDetector(
         fun totalFor(totalMs: Long, steps: Int): Long = if (steps <= 3) totalMs else totalMs * steps / 3
     }
 }
+
+/**
+ * 純邏輯：手勢成功後「什麼時候、要不要」把音量還原（不碰 Android，JVM 測試直接跑）。
+ * 背景：按鍵事件比音量變化早到；ColorOS 還可能等按鍵放開才改音量。v0.46.1 以前固定 0.25 秒後還原，
+ * 常常被最後一下蓋掉（手機 Log：按「加減加」從 49 開始，按完還是 59）。
+ * 做法：按鍵還按著就等放開後 [afterUpMs]；沒有按鍵事件（音量廣播、藍牙耳機）等 [noKeyMs]；
+ * 收不到放開最多等 [maxWaitMs]。設好後 [verifyMs] 再檢查，被蓋掉就再設，最多 [maxTries] 次。
+ */
+class VolumeRestorePlan(
+    val afterUpMs: Long = 200,
+    val noKeyMs: Long = 250,
+    val maxWaitMs: Long = 1500,
+    val verifyMs: Long = 600,
+    val maxTries: Int = 3,
+) {
+    /** 等著要還原成的音量；null＝沒有要還原 */
+    var target: Int? = null
+        private set
+    /** 已經設過幾次 */
+    var tries = 0
+        private set
+    /** 實體音量鍵是否還按著（只有無障礙服務收得到按鍵） */
+    var keyHeld = false
+        private set
+
+    /** 檢查結果 */
+    enum class Verify { DONE, RETRY, GAVE_UP, NONE }
+
+    /** 手勢成功：回傳多久後呼叫 [apply] */
+    fun start(original: Int): Long {
+        target = original
+        tries = 0
+        return if (keyHeld) maxWaitMs else noKeyMs
+    }
+
+    /** 按下音量鍵；回傳 true＝已經還原過又按了新的一下，是使用者要調音量，取消後續補設 */
+    fun keyDown(): Boolean {
+        keyHeld = true
+        if (target != null && tries > 0) {
+            target = null
+            return true
+        }
+        return false
+    }
+
+    /** 放開音量鍵；還沒還原過就回傳多久後呼叫 [apply]，否則 null */
+    fun keyUp(): Long? {
+        val wasHeld = keyHeld
+        keyHeld = false
+        return if (wasHeld && target != null && tries == 0) afterUpMs else null
+    }
+
+    /** 到時間了：回傳要設成的音量（已經是目標就回 null，不用設）；沒有要還原也回 null */
+    fun apply(current: Int): Int? {
+        val t = target ?: return null
+        tries++
+        return if (current != t) t else null
+    }
+
+    /** 設好後檢查 */
+    fun verify(current: Int): Verify {
+        val t = target ?: return Verify.NONE
+        if (current == t) {
+            target = null
+            return Verify.DONE
+        }
+        if (tries >= maxTries) {
+            target = null
+            return Verify.GAVE_UP
+        }
+        return Verify.RETRY
+    }
+
+    /** 整段還原最多會忽略多久的音量變化（自己設的音量會再收到廣播） */
+    val ignoreMs: Long get() = maxWaitMs + verifyMs * maxTries
+}

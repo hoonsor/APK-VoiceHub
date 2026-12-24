@@ -36,6 +36,10 @@ object CommandMode {
     @Volatile var assistantOpen = false
         private set
 
+    /** 對話畫面上次離開的時間（elapsedRealtime 毫秒），0＝沒開過；[CommandCue] 用來避免跟對話重複唸 */
+    @Volatile var assistantClosedAt = 0L
+        private set
+
     internal fun setOn(v: Boolean) {
         _on.value = v
         _status.value = if (v) "聆聽中" else "未開啟"
@@ -55,6 +59,7 @@ object CommandMode {
 
     fun assistantClosed() {
         assistantOpen = false
+        assistantClosedAt = android.os.SystemClock.elapsedRealtime()
         CommandService.instance?.refresh()
     }
 

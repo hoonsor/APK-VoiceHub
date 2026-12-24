@@ -103,7 +103,10 @@ class CommandService : Service() {
         channel()
         startForeground(ONGOING_ID, ongoing("聆聽中"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         Graph.settings.commandOn = true
+        val wasOn = CommandMode.on.value
         CommandMode.setOn(true)
+        // 要在開始收音（refresh）之前：先讓麥克風不聽，免得把提示語當成指令
+        if (!wasOn) CommandCue.opened(this) { muteUntil = if (it) Long.MAX_VALUE else SystemClock.elapsedRealtime() + 500 }
         if (bubble == null) bubble = newIndicator()
         bubble?.show()
         tw.hoonsor.voicehub.wake.WakeFeature.refresh() // 喚醒詞讓出麥克風，改由指令模式聽「嘿賈維斯」
@@ -154,6 +157,7 @@ class CommandService : Service() {
     fun stopMode() {
         CommandMode.log("關閉")
         running = false
+        CommandCue.closed(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

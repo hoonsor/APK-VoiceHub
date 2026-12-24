@@ -51,6 +51,9 @@ import java.util.concurrent.TimeUnit;
  *
  * 5.（選用，1.1.0）要把備份結果記進 APP 的 Log：設定 {@link #logger}（例如 android-logkit 的 HLog）。
  *
+ * 6.（1.3.0）{@link #moveFolder}：搬到某資料夾底下的子資料夾並立刻試寫，失敗自動退回；桌面「App 備份位置」
+ *    透過 {@link BackupTriggerProvider} 的 setFolder 呼叫它，一次改好多個 APP。
+ *
  * 規則：內容和上一次完全一樣就不另存一份（不會讓 Dropbox 塞滿相同檔案）；每個 APP 只留最近 {@link #KEEP} 份。
  * 金鑰（API key、Keystore 加密的資料）不要放進備份：換手機後本來就解不開，也不該離開手機。
  */
@@ -127,20 +130,101 @@ public final class AutoBackup {
         log(tree == null ? "備份資料夾改回預設" : "備份資料夾改成 " + treeLabel(DocumentsContract.getTreeDocumentId(tree)));
         ContentResolver cr = c.getContentResolver();
         Uri old = customFolder(c);
-        int rw = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
-        if (tree != null) cr.takePersistableUriPermission(tree, rw);
+        if (tree != null) cr.takePersistableUriPermission(tree, RW);
         if (old != null && !old.equals(tree)) {
-            try { cr.releasePersistableUriPermission(old, rw); } catch (Exception ignored) { }
+            try { cr.releasePersistableUriPermission(old, RW); } catch (Exception ignored) { }
         }
-        SharedPreferences.Editor e = prefs(c).edit().remove("lastHash").remove("lastFile");
+        SharedPreferences.Editor e = prefs(c).edit().remove("lastHash").remove("lastFile").remove("folderDoc");
         if (tree == null) e.remove("folderUri"); else e.putString("folderUri", tree.toString());
         e.apply();
+    }
+
+    private static final int RW = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+
+    /**
+     * 1.3.0：搬到別的資料夾並立刻備份一份確認寫得進去；寫不進去就退回原本的設定。回傳 null＝成功，否則是錯誤訊息。
+     * tree＝null 改回預設資料夾；sub 不是空的就放進 tree 底下這個名稱的子資料夾（沒有就建立），
+     * 例如桌面統一改位置時傳 APP 名稱，每個 APP 各一個子資料夾。
+     * tree 可以是別的 App（同簽章的桌面）用 grantUriPermission 帶 FLAG_GRANT_PERSISTABLE_URI_PERMISSION 轉交的權限。
+     * 會等備份做完，要在背景執行緒呼叫。
+     */
+    public static synchronized String moveFolder(Context c, Uri tree, String sub) {
+        Context app = c.getApplicationContext();
+        ContentResolver cr = app.getContentResolver();
+        SharedPreferences p = prefs(app);
+        String oldUri = p.getString("folderUri", null);
+        String oldDoc = p.getString("folderDoc", null);
+        boolean tookNew = false;
+        try {
+            if (Build.VERSION.SDK_INT < 29) throw new IllegalStateException("需要 Android 10 以上");
+            String doc = null;
+            if (tree != null) {
+                if (!tree.toString().equals(oldUri)) {
+                    cr.takePersistableUriPermission(tree, RW);
+                    tookNew = true;
+                }
+                if (sub != null && !sub.trim().isEmpty()) doc = findOrCreateDir(cr, tree, DocumentsContract.getTreeDocumentId(tree), sub.trim());
+            }
+            SharedPreferences.Editor e = p.edit().remove("lastHash").remove("lastFile");
+            if (tree == null) e.remove("folderUri"); else e.putString("folderUri", tree.toString());
+            if (doc == null) e.remove("folderDoc"); else e.putString("folderDoc", doc);
+            e.commit();
+        } catch (Throwable t) {
+            if (tookNew) {
+                try { cr.releasePersistableUriPermission(tree, RW); } catch (Exception ignored) { }
+            }
+            String msg = t instanceof SecurityException ? "沒有這個資料夾的權限（要由桌面轉交）" : (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
+            log("改備份資料夾失敗：" + t);
+            return msg;
+        }
+        String err = runOnce(app, true);
+        if (err != null) {
+            SharedPreferences.Editor e = p.edit().remove("lastHash").remove("lastFile");
+            if (oldUri == null) e.remove("folderUri"); else e.putString("folderUri", oldUri);
+            if (oldDoc == null) e.remove("folderDoc"); else e.putString("folderDoc", oldDoc);
+            e.commit();
+            if (tookNew) {
+                try { cr.releasePersistableUriPermission(tree, RW); } catch (Exception ignored) { }
+            }
+            log("新資料夾寫不進去，退回原本的設定：" + err);
+            return err;
+        }
+        if (oldUri != null && (tree == null || !tree.toString().equals(oldUri))) {
+            try { cr.releasePersistableUriPermission(Uri.parse(oldUri), RW); } catch (Exception ignored) { }
+        }
+        String where;
+        try { where = folderLabel(app, loadSource(app)); } catch (Throwable t) { where = String.valueOf(tree); }
+        log("備份資料夾改成 " + where);
+        return null;
+    }
+
+    /** parent 底下找名稱是 name 的資料夾，沒有就建一個；回傳它的 document id */
+    private static String findOrCreateDir(ContentResolver cr, Uri tree, String parentDoc, String name) throws Exception {
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentDoc);
+        try (Cursor cur = cr.query(children, new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE}, null, null, null)) {
+            if (cur != null) {
+                while (cur.moveToNext()) {
+                    if (name.equals(cur.getString(1)) && DocumentsContract.Document.MIME_TYPE_DIR.equals(cur.getString(2))) return cur.getString(0);
+                }
+            }
+        }
+        Uri dir = DocumentsContract.createDocument(cr, DocumentsContract.buildDocumentUriUsingTree(tree, parentDoc),
+                DocumentsContract.Document.MIME_TYPE_DIR, name);
+        if (dir == null) throw new IllegalStateException("無法建立資料夾「" + name + "」");
+        return DocumentsContract.getDocumentId(dir);
+    }
+
+    /** 1.3.0：實際寫入的資料夾（自選資料夾本身，或 moveFolder 建的子資料夾）的 document id */
+    static String dirDoc(Context c, Uri tree) {
+        String d = prefs(c).getString("folderDoc", null);
+        return d == null ? DocumentsContract.getTreeDocumentId(tree) : d;
     }
 
     /** 設定頁顯示的位置：自選資料夾顯示「內部儲存空間/路徑/」，否則是預設資料夾 */
     public static String folderLabel(Context c, Source s) {
         Uri tree = customFolder(c);
-        return tree == null ? folder(s) : treeLabel(DocumentsContract.getTreeDocumentId(tree));
+        return tree == null ? folder(s) : treeLabel(dirDoc(c, tree));
     }
 
     /** "primary:Dropbox/備份" → "內部儲存空間/Dropbox/備份/"（純邏輯，有測試） */
@@ -296,16 +380,12 @@ public final class AutoBackup {
         cr.update(uri, done, null, null);
     }
 
-    private static Uri treeDir(Uri tree) {
-        return DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
-    }
-
     /** 寫到使用者自選的資料夾（SAF） */
     private static void insertTree(Context c, Uri tree, Source s, String name, File tmp) throws Exception {
         ContentResolver cr = c.getContentResolver();
         Uri doc;
         try {
-            doc = DocumentsContract.createDocument(cr, treeDir(tree), s.mimeType(), name);
+            doc = DocumentsContract.createDocument(cr, DocumentsContract.buildDocumentUriUsingTree(tree, dirDoc(c, tree)), s.mimeType(), name);
         } catch (SecurityException e) {
             throw new IllegalStateException("沒有寫入「" + folderLabel(c, s) + "」的權限，請重新選資料夾或改回預設");
         }
@@ -324,7 +404,7 @@ public final class AutoBackup {
     /** 自選資料夾裡同樣只刪這個 APP 的舊備份（檔名符合格式才碰），保留最近 KEEP 份 */
     private static void pruneTree(Context c, Uri tree, Source s) {
         ContentResolver cr = c.getContentResolver();
-        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, dirDoc(c, tree));
         List<String> names = new ArrayList<>();
         List<String> ids = new ArrayList<>();
         try (Cursor cur = cr.query(children, new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {

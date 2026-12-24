@@ -384,7 +384,7 @@ public final class HLog {
     /** 上傳到哪裡（設定頁說明用）：跟每日備份同一個資料夾 */
     public static String uploadFolderLabel(Context c) {
         Uri tree = customTree(c);
-        return tree == null ? ROOT + appName + "/" : treeLabel(DocumentsContract.getTreeDocumentId(tree));
+        return tree == null ? ROOT + appName + "/" : treeLabel(dirDoc(c, tree));
     }
 
     /** 設定頁的一行狀態：上次上傳時間與原因、上次失敗原因 */
@@ -430,7 +430,7 @@ public final class HLog {
                 try {
                     writeTree(c, tree, name, tmp);
                     pruneTree(c, tree);
-                    where = treeLabel(DocumentsContract.getTreeDocumentId(tree));
+                    where = treeLabel(dirDoc(c, tree));
                 } catch (Exception e) {
                     w(TAG, "自選資料夾寫不進去，改存預設資料夾：" + e);
                 }
@@ -488,6 +488,15 @@ public final class HLog {
         return u == null ? null : Uri.parse(u);
     }
 
+    /**
+     * 1.2.0：android-auto-backup 1.3.0 可以把備份放進自選資料夾底下的子資料夾（folderDoc，例如桌面統一改位置時的
+     * 「Dropsync/HoonsorBackup/&lt;APP&gt;」）；Log 跟著寫進同一個子資料夾。沒有就用自選資料夾本身。
+     */
+    private static String dirDoc(Context c, Uri tree) {
+        String d = c.getApplicationContext().getSharedPreferences(BACKUP_PREFS, Context.MODE_PRIVATE).getString("folderDoc", null);
+        return d == null ? DocumentsContract.getTreeDocumentId(tree) : d;
+    }
+
     private static void copy(File from, OutputStream out) throws Exception {
         try (InputStream in = new FileInputStream(from)) {
             byte[] buf = new byte[64 * 1024];
@@ -498,7 +507,7 @@ public final class HLog {
 
     private static void writeTree(Context c, Uri tree, String name, File tmp) throws Exception {
         ContentResolver cr = c.getContentResolver();
-        Uri dir = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        Uri dir = DocumentsContract.buildDocumentUriUsingTree(tree, dirDoc(c, tree));
         Uri doc = DocumentsContract.createDocument(cr, dir, "text/plain", name);
         if (doc == null) throw new IllegalStateException("無法在自選資料夾建立檔案");
         try (OutputStream out = cr.openOutputStream(doc, "w")) {
@@ -512,7 +521,7 @@ public final class HLog {
 
     private static void pruneTree(Context c, Uri tree) {
         ContentResolver cr = c.getContentResolver();
-        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, dirDoc(c, tree));
         List<String> names = new ArrayList<>();
         List<String> ids = new ArrayList<>();
         try (Cursor cur = cr.query(children, new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {

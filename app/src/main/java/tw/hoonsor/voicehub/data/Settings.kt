@@ -116,6 +116,11 @@ class Settings(context: Context) {
         get() = p.getBoolean("commandSpeak", true)
         set(v) = p.edit().putBoolean("commandSpeak", v).apply()
 
+    /** 接藍牙時，指令模式開啟、關閉用語音告知（倬 2026-12-24） */
+    var commandCue: Boolean
+        get() = p.getBoolean("commandCue", true)
+        set(v) = p.edit().putBoolean("commandCue", v).apply()
+
     /** 指令模式打開後幾分鐘沒說指令就自動關閉；0＝不自動關閉（倬 2026-12-19，預設 1） */
     var commandIdleMinutes: Int
         get() = p.getInt("commandIdleMinutes", tw.hoonsor.voicehub.command.CommandAutoOff.DEF_IDLE_MIN)

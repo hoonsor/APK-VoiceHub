@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import tw.hoonsor.voicehub.Graph
 import tw.hoonsor.voicehub.R
 import tw.hoonsor.voicehub.command.CommandAutoOff
+import tw.hoonsor.voicehub.command.CommandCue
 import tw.hoonsor.voicehub.command.CommandEngine
 import tw.hoonsor.voicehub.command.CommandService
 import tw.hoonsor.voicehub.command.CommandMode
@@ -69,6 +70,10 @@ fun CommandModeCard() {
         var speak by remember { mutableStateOf(s.commandSpeak) }
         ToggleRow("唸出查詢結果", "說「唸今日行程」這類查詢時把結果唸出來（用手機內建語音，唸的時候不收音）；關掉只在膠囊顯示文字", speak) {
             speak = it; s.commandSpeak = it
+        }
+        var cue by remember { mutableStateOf(s.commandCue) }
+        ToggleRow("藍牙語音提示", "聲音從藍牙耳機出來時，開啟唸「${CommandCue.TEXT_ON}」、關閉（含自動關閉）唸「${CommandCue.TEXT_OFF}」；沒接藍牙時不出聲", cue) {
+            cue = it; s.commandCue = it
         }
         var idleMin by remember { mutableIntStateOf(s.commandIdleMinutes) }
         var extendMin by remember { mutableIntStateOf(s.commandExtendMinutes) }

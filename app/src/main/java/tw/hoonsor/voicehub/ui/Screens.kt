@@ -329,7 +329,7 @@ fun HealthScreen() {
             "分享給專案學習",
             shareMsg.ifBlank { "需要手機的 Tailscale 開著、A 電腦開機" } + if (sharePending > 0) "\n待補送：$sharePending 筆" else "",
             if (sharePending > 0) false else null,
-            help = "在相簿、截圖或 YouTube 按分享 › 分享給專案學習，選海報、影片或遊戲美術。",
+            help = "在相簿、截圖或 YouTube 按分享 › 分享給專案學習，預設交給 AI 判斷，也可以自己選海報、影片或遊戲美術。",
         ) {
             if (sharePending > 0) OutlineButton("立即補送", icon = Glyph.Refresh) {
                 scope.launch {
@@ -560,7 +560,7 @@ fun SettingsScreen() {
             Field("海報工坊閘道網址（65 號，海報的圖片）", workshop, { workshop = it; s.workshopBaseUrl = it.ifBlank { Settings.DEFAULT_WORKSHOP_BASE } })
             Spacer(Modifier.height(8.dp))
             var inbox by remember { mutableStateOf(s.inboxBaseUrl) }
-            Field("喜好收件匣網址（101 號，影片、遊戲美術）", inbox, { inbox = it; s.inboxBaseUrl = it.ifBlank { Settings.DEFAULT_INBOX_BASE } })
+            Field("喜好收件匣網址（101 號，AI 判斷、影片、遊戲美術）", inbox, { inbox = it; s.inboxBaseUrl = it.ifBlank { Settings.DEFAULT_INBOX_BASE } })
             Spacer(Modifier.height(8.dp))
             HelpText("經 Tailscale 直接傳到你的電腦，不經過語音總控的 AI。輸入後立刻生效。")
         }

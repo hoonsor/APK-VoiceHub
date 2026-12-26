@@ -58,7 +58,7 @@ import tw.hoonsor.voicehub.ui.theme.VoiceHubTheme
 
 /**
  * 系統分享選單的入口「分享給專案學習」：相簿、截圖、YouTube 等分享圖片或連結到這裡，
- * 選要給哪個專案學（海報 65 號、影片 69 號、遊戲美術 98 號），傳到電腦 A。
+ * 選要給哪個專案學（交給 AI 判斷、海報 65 號、影片 69 號、遊戲美術 98 號），傳到電腦 A。
  * 「不含個資、公務內容」預設不勾：沒勾的只存在 A 電腦，要倬放行後才會交給 Claude。
  * 連結另有「學習（重現）」：組成【重現】學習單走語音派工（POST /api/voice），電腦 A 開重現對話（ReproduceRequest）。
  */
@@ -102,7 +102,7 @@ class ShareActivity : ComponentActivity() {
                 failed > 0 -> "有 $failed 筆讀取失敗"
                 rep.dropped.isNotEmpty() -> "被拒收：" + rep.dropped.first()
                 rep.remaining > 0 -> "連不上$where，先存著 ${rep.remaining} 筆，之後自動補送（請開 Tailscale）"
-                else -> rep.message ?: "已傳給${target.label}"
+                else -> rep.message ?: if (target == ShareTarget.AUTO) "已送出，AI 會自己判斷" else "已傳給${target.label}"
             }
             Toast.makeText(app, msg, Toast.LENGTH_LONG).show()
         }
@@ -170,7 +170,7 @@ private fun ShareSheet(
                 if (link != null) {
                     if (title.isNotBlank()) Text(title, color = C.text, style = MaterialTheme.typography.bodyLarge)
                     Text(link, color = C.muted, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
-                    if (ShareText.isYouTube(link)) Text("會在你的電腦下載影片來分析畫面與剪輯節奏，只存在電腦、不公開。", color = C.muted, style = MaterialTheme.typography.bodyMedium)
+                    if (ShareText.isYouTube(link) && target != ShareTarget.AUTO) Text("會在你的電腦下載影片來分析畫面與剪輯節奏，只存在電腦、不公開。", color = C.muted, style = MaterialTheme.typography.bodyMedium)
                 } else {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         uris.forEach { Thumb(it) }
@@ -190,14 +190,18 @@ private fun ShareSheet(
                     Field("補充說明（可不填）", note, { note = it.take(500) }, placeholder = hint(target))
                     Text("電腦 A 會開一個重現對話（等同 #重現 網址），補充會接在指令後面。", color = C.muted, style = MaterialTheme.typography.bodyMedium)
                 } else {
-                    Field("喜歡它哪裡？（可不填）", note, { note = it.take(500) }, placeholder = hint(target))
+                    if (target == ShareTarget.AUTO) {
+                        Text("AI 會先讀內容，再決定給哪個專案。補充會當成你的指示。", color = C.muted, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    Field(if (target == ShareTarget.AUTO) "補充說明（可不填）" else "喜歡它哪裡？（可不填）", note, { note = it.take(500) }, placeholder = hint(target))
                     Spacer(Modifier.height(6.dp))
                     ToggleRow("確認不含個資、公務內容", "打開才會交給 Claude 分析。沒打開只存在電腦，要放行後才會學。", safe) { safe = it }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlineButton("取消", onClick = onCancel)
-                    OutlineButton(if (sending) "傳送中…" else if (target.viaDispatch) "送出學習單" else "傳給${target.label}", primary = true) {
+                    OutlineButton(if (sending) "傳送中…" else if (target.viaDispatch) "送出學習單" else if (target == ShareTarget.AUTO) "送出" else "傳給${target.label}", primary = true) {
                         if (!sending) {
                             sending = true
                             onSend(target, note.trim(), safe, subscribe)
@@ -210,6 +214,7 @@ private fun ShareSheet(
 }
 
 private fun hint(t: ShareTarget) = when (t) {
+    ShareTarget.AUTO -> "例如：只學轉場、只分析不要做"
     ShareTarget.POSTER -> "例如：學它的配色和大標題"
     ShareTarget.VIDEO -> "例如：開場很吸引人、講解節奏剛好"
     ShareTarget.GAME_ART -> "例如：角色的粗外框和低彩度配色"

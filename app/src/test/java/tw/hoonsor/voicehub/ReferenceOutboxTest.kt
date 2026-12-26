@@ -45,16 +45,16 @@ class ReferenceOutboxTest {
     }
 
     @Test fun defaultTarget() {
-        assertEquals(ShareTarget.VIDEO, ShareTarget.default(isLink = true, last = null))
-        assertEquals(ShareTarget.VIDEO, ShareTarget.default(isLink = true, last = "poster")) // 海報不收連結
-        assertEquals(ShareTarget.GAME_ART, ShareTarget.default(isLink = true, last = "game-art"))
+        assertEquals(ShareTarget.AUTO, ShareTarget.default(isLink = true, last = null))
+        assertEquals(ShareTarget.AUTO, ShareTarget.default(isLink = true, last = "poster"))
+        assertEquals(ShareTarget.AUTO, ShareTarget.default(isLink = true, last = "game-art"))
         assertEquals(ShareTarget.POSTER, ShareTarget.default(isLink = false, last = null))
         assertEquals(ShareTarget.GAME_ART, ShareTarget.default(isLink = false, last = "game-art"))
-        // 學習（重現）只收連結：連結時沿用，圖片時退回海報
-        assertEquals(ShareTarget.REPRODUCE, ShareTarget.default(isLink = true, last = "reproduce"))
+        // 連結不管上次選什麼都交給 AI 判斷；圖片時，只收連結的重現退回海報
+        assertEquals(ShareTarget.AUTO, ShareTarget.default(isLink = true, last = "reproduce"))
         assertEquals(ShareTarget.POSTER, ShareTarget.default(isLink = false, last = "reproduce"))
         // 送 101 號收件匣的目標跟 101 號 targets.py 的 key 一致；重現走派工，不在其中
-        assertEquals(listOf("poster", "video", "game-art"), ShareTarget.entries.filterNot { it.viaDispatch }.map { it.key })
+        assertEquals(listOf("auto", "poster", "video", "game-art"), ShareTarget.entries.filterNot { it.viaDispatch }.map { it.key })
         assertEquals(listOf(ShareTarget.REPRODUCE), ShareTarget.entries.filter { it.viaDispatch })
     }
 

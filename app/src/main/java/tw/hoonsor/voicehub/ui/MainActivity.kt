@@ -50,13 +50,18 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         setContent {
             VoiceHubTheme {
-                var tab by rememberSaveable { mutableIntStateOf(0) }
+                var tab by rememberSaveable { mutableIntStateOf(intent?.getIntExtra(EXTRA_TAB, 0) ?: 0) }
                 Column(Modifier.fillMaxSize().background(C.bg).statusBarsPadding().navigationBarsPadding()) {
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("語音總控", style = MaterialTheme.typography.titleLarge, color = C.text)
                             Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelMedium, color = C.dim)
                         }
+                        // 對話跳轉（F47）：輸入暱稱開電腦 A 的 Claude 對話
+                        OutlineButton("跳轉", icon = Glyph.Search) {
+                            startActivity(Intent(this@MainActivity, JumpActivity::class.java))
+                        }
+                        Spacer(Modifier.size(8.dp))
                         OutlineButton("開始對話", icon = Glyph.Mic, primary = true) {
                             startActivity(Intent(this@MainActivity, AssistantActivity::class.java))
                         }
@@ -89,6 +94,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    companion object {
+        /** 一開就停在哪個分頁（對話跳轉畫面的「到設定」用） */
+        const val EXTRA_TAB = "tab"
+        const val TAB_SETTINGS = 5
     }
 
     override fun onResume() {

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_label">語音總控設定</string>
+    <string name="jump_label">對話跳轉</string>
     <string name="tile_label">語音總控</string>
     <string name="share_label">分享給專案學習</string>
     <string name="a11y_label">語音總控音量鍵</string>

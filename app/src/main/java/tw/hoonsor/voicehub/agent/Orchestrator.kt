@@ -688,17 +688,9 @@ class Orchestrator(
         }
     }
 
-    /**
-     * 打開電腦 A 回的 Claude 對話網址：先指定 Claude App（com.anthropic.claude）接手，
-     * 沒裝或它不處理這個網址就交給一般 ACTION_VIEW（瀏覽器）；都失敗回 false（只唸 speak，不當掉）。
-     * 跟 [openUi] 一樣用 context.startActivity＋FLAG_ACTIVITY_NEW_TASK。
-     */
-    private fun openSessionUrl(url: String): Boolean {
-        val uri = runCatching { android.net.Uri.parse(url) }.getOrNull() ?: return false
-        fun view() = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (runCatching { context.startActivity(view().setPackage(CLAUDE_PACKAGE)) }.isSuccess) return true
-        return runCatching { context.startActivity(view()) }.isSuccess
-    }
+    /** 打開電腦 A 回的 Claude 對話網址（優先 Claude App，不行就交給瀏覽器）；都失敗回 false（只唸 speak，不當掉） */
+    private fun openSessionUrl(url: String): Boolean =
+        tw.hoonsor.voicehub.bridge.ClaudeLink.open(context, url) != tw.hoonsor.voicehub.bridge.ClaudeLink.Opened.FAILED
 
     /** 記住最近幾輪對話（「再加五分鐘」這種接續指令需要上下文） */
     private fun remember(utterance: String, reply: Reply): Reply {
@@ -748,7 +740,5 @@ class Orchestrator(
             Reply(r.speech, leavesApp = false, private = true, localOnly = true)
 
         private const val MAX_HISTORY = 6
-        /** Claude App 的套件名稱（由它接手 claude.ai/code 網址這點未實機確認） */
-        private const val CLAUDE_PACKAGE = "com.anthropic.claude"
     }
 }

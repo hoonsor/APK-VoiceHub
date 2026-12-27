@@ -1,5 +1,7 @@
 package tw.hoonsor.voicehub.ui
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -62,6 +64,8 @@ import tw.hoonsor.voicehub.bridge.ClaudeLink
 import tw.hoonsor.voicehub.bridge.SessionBridgeClient
 import tw.hoonsor.voicehub.bridge.SessionJump
 import tw.hoonsor.voicehub.ui.theme.C
+import tw.hoonsor.voicehub.widget.JumpWidgetProvider
+import tw.hoonsor.voicehub.widget.JumpWidgets
 import tw.hoonsor.voicehub.ui.theme.VoiceHubTheme
 
 /**
@@ -118,6 +122,8 @@ private fun JumpScreen(onClose: () -> Unit, onSettings: () -> Unit, onOpened: ()
                     starredOutside = r.starredOutside
                     refused = emptySet()
                     notice = null
+                    // 桌面小工具（F48）跟著用這份清單，不另外連線
+                    JumpWidgets.onListLoaded(ctx, r.items)
                 }
                 is SessionJump.ListResult.Failed -> notice = r.notice
             }
@@ -169,6 +175,9 @@ private fun JumpScreen(onClose: () -> Unit, onSettings: () -> Unit, onOpened: ()
         runCatching { focus.requestFocus() }
     }
 
+    val canPinWidget = remember(items) {
+        runCatching { AppWidgetManager.getInstance(ctx).isRequestPinAppWidgetSupported }.getOrDefault(false) && !JumpWidgets.hasWidgets(ctx)
+    }
     val rows = remember(items, query) { SessionJump.filter(items.orEmpty(), query) }
     val nowSec = remember(items) { System.currentTimeMillis() / 1000 }
 
@@ -252,6 +261,16 @@ private fun JumpScreen(onClose: () -> Unit, onSettings: () -> Unit, onOpened: ()
                                 busy = opening == r.item.id,
                                 nowSec = nowSec,
                             ) { open(r.item) }
+                        }
+                        // 桌面上還沒有小工具時，給一顆「加到桌面」（桌面 APP 支援才顯示；不支援就照說明書從桌面長按加）
+                        if (query.isBlank() && canPinWidget) {
+                            item(key = "pin") {
+                                OutlineButton("把暱稱按鈕加到桌面", modifier = Modifier.padding(top = 4.dp)) {
+                                    val mgr = AppWidgetManager.getInstance(ctx)
+                                    runCatching { mgr.requestPinAppWidget(ComponentName(ctx, JumpWidgetProvider::class.java), null, null) }
+                                    HLog.i("跳轉", "要求把小工具加到桌面")
+                                }
+                            }
                         }
                         if (starredOutside > 0 && query.isBlank()) {
                             item(key = "outside") {

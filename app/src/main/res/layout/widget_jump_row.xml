@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 一排暱稱按鈕；欄數跟著小工具的寬度算（widget/JumpWidget.kt 的 columns） -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_row"
+    android:layout_width="match_parent"
+    android:layout_height="44dp"
+    android:orientation="horizontal" />

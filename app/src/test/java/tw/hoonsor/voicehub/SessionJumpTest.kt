@@ -145,6 +145,14 @@ class SessionJumpTest {
 
     private fun listFailure(raw: Raw) = (SessionJump.parseList(raw) as SessionJump.ListResult.Failed).notice.failure
 
+    @Test fun listSourceDefaultsToClaude() {
+        val body = JSONObject().put("ok", true).put("items", JSONArray()
+            .put(JSONObject().put("id", "a").put("title", "甲"))
+            .put(JSONObject().put("id", "b").put("title", "乙").put("source", "Antigravity")))
+        val r = SessionJump.parseList(Raw(200, body.toString())) as SessionJump.ListResult.Ok
+        assertEquals(listOf("claude", "antigravity"), r.items.map { it.source })
+    }
+
     @Test fun listFailures() {
         assertEquals(Failure.OFFLINE, listFailure(Raw(0, null, java.net.ConnectException("refused"))))
         assertEquals(Failure.OFFLINE, listFailure(Raw(0, null, java.net.UnknownHostException("x"))))

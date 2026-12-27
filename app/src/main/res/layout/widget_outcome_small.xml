@@ -23,7 +23,7 @@
             android:autoSizeMaxTextSize="54sp"
             android:autoSizeMinTextSize="18sp"
             android:autoSizeTextType="uniform"
-            android:gravity="center_vertical"
+            android:gravity="bottom"
             android:includeFontPadding="false"
             android:maxLines="1"
             android:textColor="@color/outcome_text"

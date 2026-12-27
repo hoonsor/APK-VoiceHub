@@ -213,7 +213,9 @@ class OutcomeWidgetProvider : AppWidgetProvider() {
 class OutcomeOpenActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val url = OutcomeWidgetModel.pageUrl(Graph.settings.inboxBaseUrl, intent.getStringExtra(EXTRA_ID))
+        val id = intent.getStringExtra(EXTRA_ID)
+        HLog.i("成果小工具", "打開 ${id ?: "整頁"}")
+        val url = OutcomeWidgetModel.pageUrl(Graph.settings.inboxBaseUrl, id)
         val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(Browser.EXTRA_APPLICATION_ID, packageName) // 瀏覽器會重複用同一個分頁，不會越開越多
         runCatching { startActivity(view) }.onFailure {

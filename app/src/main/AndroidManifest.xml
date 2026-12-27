@@ -149,6 +149,28 @@
             android:taskAffinity=""
             android:theme="@style/Theme.VoiceHub.Overlay" />
 
+        <!-- 桌面小工具「分享成果」（F49）：101 號喜好收件匣各專案做到哪；Android 12 以上才有。
+             OutcomeOpenActivity 是跳板，沒有畫面，用瀏覽器開成果網頁 -->
+        <receiver
+            android:name=".widget.OutcomeWidgetProvider"
+            android:enabled="@bool/outcome_widget"
+            android:exported="true"
+            android:label="@string/outcome_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/outcome_widget_info" />
+        </receiver>
+        <activity
+            android:name=".widget.OutcomeOpenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <!-- 系統「預設數位助理」：長按電源鍵或手勢時由系統呼叫 -->
         <service
             android:name=".assistant.VoiceService"

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 選小工具時的預覽（虛構內容） -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/outcome_bg"
+    android:orientation="vertical"
+    android:paddingHorizontal="16dp"
+    android:paddingTop="12dp">
+
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/outcome_preview_count" android:textColor="@color/outcome_wait" android:textSize="18sp" android:textStyle="bold" />
+
+    <FrameLayout android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="8dp" android:layout_marginBottom="7dp" android:background="@color/outcome_line" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:text="@string/outcome_preview_1" android:textColor="@color/outcome_text" android:textSize="14sp" android:textStyle="bold" />
+    <TextView style="@style/OutcomeChip" android:layout_marginTop="4dp" android:background="@drawable/outcome_chip_wait" android:text="@string/outcome_preview_wait" android:textColor="@color/outcome_wait_ink" />
+
+    <FrameLayout android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="8dp" android:layout_marginBottom="7dp" android:background="@color/outcome_line" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:text="@string/outcome_preview_2" android:textColor="@color/outcome_text" android:textSize="14sp" android:textStyle="bold" />
+    <TextView style="@style/OutcomeChip" android:layout_marginTop="4dp" android:background="@drawable/outcome_chip_done" android:text="@string/outcome_preview_done" android:textColor="@color/outcome_done" />
+</LinearLayout>

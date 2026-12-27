@@ -116,7 +116,7 @@ class JumpOpenActivity : ComponentActivity() {
                             Text("「$alias」：${n.title}", color = C.warn, style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                if (n.failure == SessionJump.Failure.NO_REMOTE) n.detail + "這顆按鈕先從小工具拿掉；在電腦上開好之後，按小工具右上角的重新整理就會再出現。" else n.detail,
+                                if (n.failure == SessionJump.Failure.NO_REMOTE) n.detail + "這顆按鈕先從小工具拿掉；按小工具右上角的重新整理會再檢查一次。" else n.detail,
                                 color = C.text, style = MaterialTheme.typography.bodyMedium,
                             )
                             Spacer(Modifier.height(12.dp))

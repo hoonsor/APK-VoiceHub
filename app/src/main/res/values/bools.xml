@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 「分享成果」小工具只在 Android 12 以上出現（values-v31 是 true） -->
+    <bool name="outcome_widget">false</bool>
+</resources>

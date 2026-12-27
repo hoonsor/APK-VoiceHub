@@ -563,6 +563,13 @@ fun SettingsScreen() {
             Field("喜好收件匣網址（101 號，AI 判斷、影片、遊戲美術）", inbox, { inbox = it; s.inboxBaseUrl = it.ifBlank { Settings.DEFAULT_INBOX_BASE } })
             Spacer(Modifier.height(8.dp))
             HelpText("經 Tailscale 直接傳到你的電腦，不經過語音總控的 AI。輸入後立刻生效。")
+            Spacer(Modifier.height(8.dp))
+            val context = LocalContext.current
+            var pinMsg by remember { mutableStateOf("") }
+            OutlineButton("把分享成果加到桌面") {
+                pinMsg = if (tw.hoonsor.voicehub.widget.OutcomeWidgets.requestPin(context)) "" else "這個桌面不能從這裡加，請長按桌面空白處，從小工具清單找「語音總控」的「分享成果」。"
+            }
+            ResultText(pinMsg, null)
         }
         }
 

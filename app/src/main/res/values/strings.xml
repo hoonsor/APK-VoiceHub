@@ -17,4 +17,12 @@
     <string name="share_label">分享給專案學習</string>
     <string name="a11y_label">語音總控音量鍵</string>
     <string name="a11y_description">讓音量鍵「加、減、加」在背景也能馬上叫出語音總控。只接收音量鍵，不讀取畫面內容，按鍵照常調整音量。</string>
+    <string name="outcome_widget_label">分享成果</string>
+    <string name="outcome_widget_description">你分享的內容，各專案做到哪、哪些在等你決定。</string>
+    <string name="outcome_small_label">件等你決定</string>
+    <string name="outcome_preview_count">等你 2</string>
+    <string name="outcome_preview_1">手機拍照的構圖技巧</string>
+    <string name="outcome_preview_2">紙雕風格動畫教學</string>
+    <string name="outcome_preview_wait">影片重現・等你</string>
+    <string name="outcome_preview_done">影片風格・完成</string>
 </resources>

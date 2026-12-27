@@ -56,6 +56,8 @@ app/src/main/java/tw/hoonsor/voicehub/
 ├─ manual/                Manual：說明書解析、搜尋、依手機實際偵測結果判斷「可用／規劃中／未安裝」（純邏輯，ManualTest）
 ├─ widget/                桌面小工具「暱稱按鈕」（F48）：JumpWidget（AppWidgetProvider＋清單服務＋更新與快取，純邏輯在 bridge/JumpWidgetModel，JumpWidgetModelTest）、
 │                         JumpOpenActivity（按鈕的跳板：半透明，問到網址交給 ClaudeLink 就關掉，開不了才顯示說明卡）；版面在 res/layout/widget_jump*.xml，色票在 res/values/colors.xml 的 widget_*（RemoteViews 不能用 Compose 的 C，改色要兩邊一起改）
+│                         OutcomeWidget（F49）：桌面小工具「分享成果」＋跳板 OutcomeOpenActivity（開 101 號成果網頁）；純邏輯在 share/OutcomeWidgetModel（OutcomeWidgetModelTest），
+│                         狀態規則要跟 101 號 `src/tasteinbox/web/outcomes.html` 的 `routeProg` 一致；版面 res/layout/widget_outcome*.xml、色票 colors.xml 的 outcome_*
 └─ ui/                    MainActivity（動作／說明書／測試台／健康檢查／設定）、JumpActivity（對話跳轉畫面，需求與分步計畫見 docs/SESSION_JUMP.md）、Screens、ManualScreen、Common、Icons（手繪向量）、theme（唯一色票）
 docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直接打包成 assets/MANUAL.md
 ```
@@ -117,6 +119,7 @@ docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直�
 - 對話跳轉在模擬器上測：模擬器連不到語音總機（要 Tailscale 帳號驗證），用假服務（只綁 127.0.0.1，回 `/voice-list`、`/sessions/open`、`/sessions/pick` 的虛構 JSON）＋除錯版把 `shared_prefs/settings.xml` 的 `bridgeBaseUrl` 改成 `http://10.0.2.2:<埠>`（除錯版才允許明文連 10.0.2.2）
 - 桌面小工具的清單不要用 `setRemoteAdapter(viewId, Intent)`（RemoteViewsService）：API 37 模擬器上系統不會去連那個服務，整個更新都不套用，畫面停在上一次的樣子。Android 12 以上用 `RemoteViews.RemoteCollectionItems`（見 `widget/JumpWidget.kt`）
 - 桌面小工具清單的一列裡用 `addView` 放子畫面時，先 `removeAllViews`：桌面會把新的 RemoteViews 套在舊的那一列上，不清空子畫面會越加越多
+- 桌面小工具的版面不能用 `<View>`（畫分隔線也不行），那一列會變成「Couldn't add widget.」；用 `<FrameLayout>` 加背景色
 - 小工具的來源圖示不放圖檔進 repo：執行時讀手機上那個 APP 的圖示（`JumpWidgets.sourceIcon`），沒裝就只寫名稱
 - 另一個對話可能正在用 emulator-5554：要操作畫面時另開測試機（`~/.android/avd/VHTest.avd`，`emulator -avd VHTest -port 5556`）
 

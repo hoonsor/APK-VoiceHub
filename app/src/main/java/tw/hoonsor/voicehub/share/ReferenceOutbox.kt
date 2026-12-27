@@ -139,6 +139,8 @@ class ReferenceOutbox(context: Context, private val baseUrl: () -> String, priva
                 image.delete()
                 meta.delete()
             }
+            // 桌面有「分享成果」小工具時，剛送出的馬上出現在上面
+            if (sent > 0) tw.hoonsor.voicehub.widget.OutcomeWidgets.refresh(app, "剛送出分享")
             Report(sent, dropped, size, message)
         }
     }

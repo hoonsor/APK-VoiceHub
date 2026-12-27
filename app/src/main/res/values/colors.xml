@@ -10,4 +10,18 @@
     <color name="widget_text_soft">#FFC9CED9</color>
     <color name="widget_amber">#FFF6A951</color>
     <color name="widget_amber_dim">#FF8A6537</color>
+
+    <!-- 桌面小工具「分享成果」：跟 101 號成果網頁同一組顏色（墨綠底、珊瑚＝等你、金＝完成），倬 2026-12-27 選定版面 A -->
+    <color name="outcome_surface">#FF121A18</color>
+    <color name="outcome_line">#FF2B3734</color>
+    <color name="outcome_text">#FFE9ECE2</color>
+    <color name="outcome_soft">#FFA3AEAA</color>
+    <color name="outcome_wait">#FFF2937A</color>
+    <color name="outcome_wait_bg">#FF4A251C</color>
+    <color name="outcome_wait_ink">#FFFFB39F</color>
+    <color name="outcome_hot_ink">#FF2A0F08</color>
+    <color name="outcome_done">#FFF0C766</color>
+    <color name="outcome_done_bg">#FF40351A</color>
+    <color name="outcome_quiet_bg">#FF26302E</color>
+    <color name="outcome_quiet_ink">#FFB5BFBB</color>
 </resources>

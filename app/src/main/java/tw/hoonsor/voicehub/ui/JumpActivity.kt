@@ -257,7 +257,7 @@ private fun JumpScreen(onClose: () -> Unit, onSettings: () -> Unit, onOpened: ()
                             JumpRow(
                                 r.item,
                                 first = i == 0 && query.isNotBlank(),
-                                blocked = r.item.closed || r.item.id in refused,
+                                blocked = r.item.unreachable || r.item.id in refused,
                                 busy = opening == r.item.id,
                                 nowSec = nowSec,
                             ) { open(r.item) }

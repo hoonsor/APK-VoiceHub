@@ -2,6 +2,16 @@
 <resources>
     <string name="settings_label">語音總控設定</string>
     <string name="jump_label">對話跳轉</string>
+    <string name="widget_label">對話跳轉（暱稱按鈕）</string>
+    <string name="widget_description">一顆按鈕一個暱稱，點了就打開那個 Claude 對話。</string>
+    <string name="widget_refresh">重新整理</string>
+    <string name="widget_preview_1">跳轉</string>
+    <string name="widget_preview_2">鍵盤</string>
+    <string name="widget_preview_3">海報</string>
+    <string name="widget_preview_4">影片</string>
+    <string name="widget_preview_5">模組</string>
+    <string name="widget_preview_6">簡報</string>
+    <string name="widget_open_label">開啟對話</string>
     <string name="tile_label">語音總控</string>
     <string name="share_label">分享給專案學習</string>
     <string name="a11y_label">語音總控音量鍵</string>

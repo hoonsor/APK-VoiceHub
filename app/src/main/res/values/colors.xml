@@ -2,4 +2,11 @@
 <resources>
     <color name="bg">#FF0D1017</color>
     <color name="icon_bg">#FF121624</color>
+    <!-- 桌面小工具用（RemoteViews 不能用 Compose 的色票）：跟 ui/theme 的 C 同一組 HSL -->
+    <color name="widget_surface">#FF161922</color>
+    <color name="widget_surface_hi">#FF1F222E</color>
+    <color name="widget_border">#FF2C303F</color>
+    <color name="widget_text_soft">#FFC9CED9</color>
+    <color name="widget_amber">#FFF6A951</color>
+    <color name="widget_amber_dim">#FF8A6537</color>
 </resources>

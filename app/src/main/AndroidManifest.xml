@@ -123,6 +123,32 @@
             android:label="@string/jump_label"
             android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
 
+        <!-- 桌面小工具「暱稱按鈕」（F48）：一顆按鈕一個暱稱，點了開那個 Claude 對話。
+             JumpOpenActivity 是按鈕的跳板（半透明，拿到網址交給 Claude App 就關掉；開不了才顯示說明卡） -->
+        <receiver
+            android:name=".widget.JumpWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/jump_widget_info" />
+        </receiver>
+        <service
+            android:name=".widget.JumpWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+        <activity
+            android:name=".widget.JumpOpenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_open_label"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.VoiceHub.Overlay" />
+
         <!-- 系統「預設數位助理」：長按電源鍵或手勢時由系統呼叫 -->
         <service
             android:name=".assistant.VoiceService"

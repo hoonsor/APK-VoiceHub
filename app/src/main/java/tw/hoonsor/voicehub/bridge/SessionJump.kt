@@ -28,12 +28,21 @@ object SessionJump {
         val aliases: List<String> = emptyList(),
         /** 對話來源；語音總機目前沒有這個欄位，沒給就是 Claude（之後可能有 Antigravity） */
         val source: String = SOURCE_CLAUDE,
-    ) {
         /**
-         * 電腦上的程式沒在跑：手機一定開不了（Remote Control 代號是跑著的程式才有）。
-         * 這只是事先提示；其他狀態能不能開要問了 /sessions/open 才知道（清單沒有這個欄位，見 docs/SESSION_JUMP.md）。
+         * 手機現在開不開得了（有沒有 Remote Control 代號）。語音總機 v0.8.0 起清單每筆都有；
+         * null＝舊版語音總機沒給這個欄位，這時不知道，退回用 [closed] 猜。
          */
+        val remote: Boolean? = null,
+    ) {
+        /** 電腦上的程式沒在跑：手機一定開不了（Remote Control 代號是跑著的程式才有） */
         val closed: Boolean get() = status == "closed"
+
+        /**
+         * 事先就知道手機開不了。清單有 [remote] 就照它（跟 /sessions/open 回不回 no_remote 是同一個判斷）；
+         * 沒有就只知道「程式沒在跑」的一定開不了，其他要點了才知道。
+         * 清單是讀到當下的狀態，點的時候仍以 /sessions/open 的回應為準。
+         */
+        val unreachable: Boolean get() = remote?.not() ?: closed
 
         /** 問 /sessions/open 時用的關鍵字：暱稱完全相符在電腦端最優先，沒有暱稱才用標題 */
         val openQuery: String get() = aliases.firstOrNull { it.isNotBlank() } ?: title
@@ -121,8 +130,15 @@ object SessionJump {
         }
     }
 
-    /** 清單上方那一行：「12 個對話，其中 4 個電腦上沒在跑」 */
+    /**
+     * 清單上方那一行。清單有 remote 欄位：「12 個對話，其中 4 個手機開不了」；
+     * 舊版語音總機沒有：只數得出電腦上沒在跑的。
+     */
     fun summary(items: List<Item>): String {
+        if (items.any { it.remote != null }) {
+            val n = items.count { it.unreachable }
+            return if (n == 0) "${items.size} 個對話" else "${items.size} 個對話，其中 $n 個手機開不了（沒開 Remote Control 或沒在跑）"
+        }
         val closed = items.count { it.closed }
         return if (closed == 0) "${items.size} 個對話" else "${items.size} 個對話，其中 $closed 個電腦上沒在跑（手機開不了）"
     }
@@ -165,6 +181,7 @@ object SessionJump {
                 starred = o.optBoolean("starred", false),
                 aliases = if (al == null) emptyList() else (0 until al.length()).map { al.optString(it, "").trim() }.filter { it.isNotEmpty() },
                 source = str(o, "source").lowercase().ifEmpty { SOURCE_CLAUDE },
+                remote = o.opt("remote") as? Boolean,   // 不是布林（或沒有）就當成不知道
             )
         }
         return ListResult.Ok(items, json.optInt("starred", 0))

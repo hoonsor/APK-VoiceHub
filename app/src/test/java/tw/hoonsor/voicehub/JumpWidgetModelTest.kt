@@ -53,6 +53,38 @@ class JumpWidgetModelTest {
         assertEquals("跳轉工具", b.first { it.id == "local_12" }.alias)                   // 空白暱稱跳過
     }
 
+    /** v0.51.1：清單有 remote 就照它，程式在跑但沒開 Remote Control 的不列 */
+    @Test fun picksByRemoteWhenListHasIt() {
+        val withRemote = items.map { it.copy(remote = it.status != "closed" && it.id !in setOf("local_07", "local_10")) }
+        val b = JumpWidgetModel.pick(withRemote)
+        assertEquals(9, b.size)
+        assertTrue(b.none { it.id in setOf("local_07", "local_10") })                    // 在跑但沒開 Remote Control
+        assertTrue(b.none { it.id in setOf("local_04", "local_13", "local_17") })
+        // 舊版語音總機（沒有欄位）：跟原本一樣 11 顆，local_07、local_10 會先列出來
+        assertEquals(11, JumpWidgetModel.pick(items).size)
+    }
+
+    @Test fun remoteFieldOverridesBlockMark() {
+        // 點了開不了 → 拿掉並記下來
+        var s = JumpWidgetModel.onList(Snapshot(), items, t0)
+        s = JumpWidgetModel.block(s, "local_07", t0 + 1000)
+        assertTrue(s.buttons.none { it.id == "local_07" })
+        // 舊版語音總機：活動時間沒變，記號還算數
+        assertTrue(JumpWidgetModel.onList(s, items, t0 + 2000).buttons.none { it.id == "local_07" })
+        // 新版說開得了：馬上列回來，記號清掉
+        val on = JumpWidgetModel.onList(s, items.map { it.copy(remote = it.status != "closed") }, t0 + 2000)
+        assertTrue(on.buttons.any { it.id == "local_07" })
+        assertTrue(on.blocked.isEmpty())
+        // 新版說開不了：不列，也不用記號
+        val off = JumpWidgetModel.onList(s, items.map { it.copy(remote = it.status != "closed" && it.id != "local_07") }, t0 + 2000)
+        assertTrue(off.buttons.none { it.id == "local_07" })
+        assertTrue(off.blocked.isEmpty())
+        // 只有部分項目帶欄位（不該發生，但不能壞）：沒帶的照舊規則
+        val mixed = JumpWidgetModel.onList(s, items.map { if (it.id == "local_01") it.copy(remote = false) else it }, t0 + 2000)
+        assertTrue(mixed.buttons.none { it.id in setOf("local_01", "local_07") })
+        assertEquals(setOf("local_07"), mixed.blocked.keys)
+    }
+
     @Test fun orderIsStableStarredFirstThenAlias() {
         val b = JumpWidgetModel.pick(items)
         assertEquals(listOf("local_08", "local_01"), b.take(2).map { it.id })           // 釘選：mod、鍵盤

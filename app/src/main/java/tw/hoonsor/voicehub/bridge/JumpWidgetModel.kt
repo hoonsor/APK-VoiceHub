@@ -41,16 +41,18 @@ object JumpWidgetModel {
     // ---- 挑按鈕 ----
 
     /**
-     * 語音清單 → 按鈕。條件：有暱稱、電腦上的程式在跑（`closed` 的一定開不了）、沒有被記成「手機開不了」。
-     * 清單沒有「有沒有開 Remote Control」的欄位，所以程式在跑但沒開的對話會先列出來，點了才知道（見 [block]）。
+     * 語音清單 → 按鈕。條件：有暱稱、手機開得了。
+     * 清單有 remote 欄位（語音總機 v0.8.0 起）就照它，「手機開不了」的記號不用看（電腦說的比較新）。
+     * 沒有這個欄位（舊版語音總機）：只知道 `closed` 的一定開不了，程式在跑但沒開 Remote Control 的會先列出來，
+     * 點了才知道，再靠記號拿掉（見 [block]）。
      *
      * 順序固定，不跟著最近活動跳：釘選的在前，再照暱稱排。按鈕位置會記在手上，不能每次更新就換位置。
      */
     fun pick(items: List<SessionJump.Item>, blocked: Map<String, Block> = emptyMap(), nowMs: Long = 0): List<Button> =
         items.asSequence()
-            .filter { !it.closed }
+            .filter { !it.unreachable }
+            .filter { it.remote != null || !isBlocked(blocked[it.id], it.lastActivity, nowMs) }
             .mapNotNull { i -> i.aliases.firstOrNull { it.isNotBlank() }?.let { Button(i.id, it.trim(), i.lastActivity, i.starred, i.source) } }
-            .filter { b -> !isBlocked(blocked[b.id], b.lastActivity, nowMs) }
             .distinctBy { it.id }
             .sortedWith(compareByDescending<Button> { it.starred }.thenBy { SessionJump.norm(it.alias) }.thenBy { it.id })
             .toList()
@@ -99,9 +101,9 @@ object JumpWidgetModel {
 
     /** 從電腦 A 讀到新清單 */
     fun onList(old: Snapshot, items: List<SessionJump.Item>, nowMs: Long): Snapshot {
-        // 清單裡已經沒有的對話、或記號已經不算數的，順手清掉
+        // 清單裡已經沒有的對話、記號已經不算數的、清單自己就說得出開不開得了的，順手清掉
         val byId = items.associateBy { it.id }
-        val keep = old.blocked.filter { (id, b) -> byId[id]?.let { isBlocked(b, it.lastActivity, nowMs) } == true }
+        val keep = old.blocked.filter { (id, b) -> byId[id]?.let { it.remote == null && isBlocked(b, it.lastActivity, nowMs) } == true }
         return Snapshot(pick(items, keep, nowMs), nowMs, null, keep)
     }
 

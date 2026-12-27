@@ -153,6 +153,29 @@ class SessionJumpTest {
         assertEquals(listOf("claude", "antigravity"), r.items.map { it.source })
     }
 
+    /** v0.51.1：語音總機 v0.8.0 的 remote 欄位；舊版沒有這個欄位＝不知道 */
+    @Test fun listRemoteFieldIsOptional() {
+        val body = JSONObject().put("ok", true).put("items", JSONArray()
+            .put(JSONObject().put("id", "a").put("title", "甲").put("status", "idle").put("remote", true))
+            .put(JSONObject().put("id", "b").put("title", "乙").put("status", "idle").put("remote", false))
+            .put(JSONObject().put("id", "c").put("title", "丙").put("status", "idle"))
+            .put(JSONObject().put("id", "d").put("title", "丁").put("status", "closed"))
+            .put(JSONObject().put("id", "e").put("title", "戊").put("status", "idle").put("remote", "yes"))
+            .put(JSONObject().put("id", "f").put("title", "己").put("status", "idle").put("remote", JSONObject.NULL)))
+        val r = SessionJump.parseList(Raw(200, body.toString())) as SessionJump.ListResult.Ok
+        assertEquals(listOf(true, false, null, null, null, null), r.items.map { it.remote })
+        // 有欄位照欄位；沒有欄位只有「電腦上沒在跑」的算開不了
+        assertEquals(listOf(false, true, false, true, false, false), r.items.map { it.unreachable })
+    }
+
+    @Test fun summaryUsesRemoteWhenListHasIt() {
+        val old = listOf(item("a", "甲"), item("b", "乙", status = "closed"))
+        assertEquals("2 個對話，其中 1 個電腦上沒在跑（手機開不了）", SessionJump.summary(old))
+        val new = listOf(item("a", "甲").copy(remote = true), item("b", "乙").copy(remote = false), item("c", "丙", status = "closed").copy(remote = false))
+        assertEquals("3 個對話，其中 2 個手機開不了（沒開 Remote Control 或沒在跑）", SessionJump.summary(new))
+        assertEquals("1 個對話", SessionJump.summary(new.take(1)))
+    }
+
     @Test fun listFailures() {
         assertEquals(Failure.OFFLINE, listFailure(Raw(0, null, java.net.ConnectException("refused"))))
         assertEquals(Failure.OFFLINE, listFailure(Raw(0, null, java.net.UnknownHostException("x"))))

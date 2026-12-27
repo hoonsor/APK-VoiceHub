@@ -12,6 +12,8 @@ import java.text.Normalizer
  * 對話標題可能含公務內容：只顯示在畫面上，不寫進 Log、不送雲端 AI。
  */
 object SessionJump {
+    const val SOURCE_CLAUDE = "claude"
+
     /** 語音清單的一筆（欄位名稱照 bridge.py 的 item()）；不認得的欄位忽略、缺的欄位用預設值 */
     data class Item(
         val id: String,
@@ -24,6 +26,8 @@ object SessionJump {
         val lastActivity: Long = 0,
         val starred: Boolean = false,
         val aliases: List<String> = emptyList(),
+        /** 對話來源；語音總機目前沒有這個欄位，沒給就是 Claude（之後可能有 Antigravity） */
+        val source: String = SOURCE_CLAUDE,
     ) {
         /**
          * 電腦上的程式沒在跑：手機一定開不了（Remote Control 代號是跑著的程式才有）。
@@ -160,6 +164,7 @@ object SessionJump {
                 lastActivity = o.optLong("last_activity", 0),
                 starred = o.optBoolean("starred", false),
                 aliases = if (al == null) emptyList() else (0 until al.length()).map { al.optString(it, "").trim() }.filter { it.isNotEmpty() },
+                source = str(o, "source").lowercase().ifEmpty { SOURCE_CLAUDE },
             )
         }
         return ListResult.Ok(items, json.optInt("starred", 0))

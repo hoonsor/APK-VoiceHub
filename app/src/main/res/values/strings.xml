@@ -4,6 +4,7 @@
     <string name="jump_label">對話跳轉</string>
     <string name="widget_label">對話跳轉（暱稱按鈕）</string>
     <string name="widget_description">一顆按鈕一個暱稱，點了就打開那個 Claude 對話。</string>
+    <string name="widget_preview_source" translatable="false">Claude</string>
     <string name="widget_refresh">重新整理</string>
     <string name="widget_preview_1">跳轉</string>
     <string name="widget_preview_2">鍵盤</string>

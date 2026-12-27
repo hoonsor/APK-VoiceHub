@@ -6,6 +6,7 @@
     <color name="widget_surface">#FF161922</color>
     <color name="widget_surface_hi">#FF1F222E</color>
     <color name="widget_border">#FF2C303F</color>
+    <color name="widget_text">#FFEBEEF4</color>
     <color name="widget_text_soft">#FFC9CED9</color>
     <color name="widget_amber">#FFF6A951</color>
     <color name="widget_amber_dim">#FF8A6537</color>

@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 桌面小工具「暱稱按鈕」（F48）：上面一條很薄的狀態列（更新時間＋重新整理），下面全部是暱稱按鈕，放不下就上下捲 -->
+<!-- 桌面小工具「暱稱按鈕」（F48）。最上面一行：第一個來源的圖示與名稱（目前只有 Claude）＋清單時間＋重新整理；
+     下面是暱稱按鈕，同一種來源放同一個區塊，第二個來源起各有自己的小標題列（在清單裡），放不下就上下捲 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
     android:orientation="vertical"
-    android:paddingStart="8dp"
-    android:paddingEnd="8dp"
+    android:paddingStart="5dp"
+    android:paddingEnd="5dp"
     android:paddingBottom="8dp">
 
     <LinearLayout
@@ -16,16 +17,39 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
+        <LinearLayout
+            android:id="@+id/widget_source"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="8dp">
+
+            <ImageView
+                android:id="@+id/widget_source_icon"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginEnd="6dp" />
+
+            <TextView
+                android:id="@+id/widget_source_name"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:textColor="@color/widget_text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/widget_status"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:ellipsize="end"
-            android:gravity="center_vertical"
+            android:ellipsize="start"
+            android:gravity="center_vertical|end"
             android:maxLines="1"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
+            android:paddingStart="8dp"
             android:textColor="@color/widget_text_soft"
             android:textSize="12sp" />
 
@@ -46,17 +70,14 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <GridView
-            android:id="@+id/widget_grid"
+        <ListView
+            android:id="@+id/widget_list"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:columnWidth="76dp"
-            android:horizontalSpacing="6dp"
+            android:divider="@null"
+            android:dividerHeight="6dp"
             android:listSelector="@android:color/transparent"
-            android:numColumns="auto_fit"
-            android:scrollbars="none"
-            android:stretchMode="columnWidth"
-            android:verticalSpacing="6dp" />
+            android:scrollbars="none" />
 
         <TextView
             android:id="@+id/widget_empty"

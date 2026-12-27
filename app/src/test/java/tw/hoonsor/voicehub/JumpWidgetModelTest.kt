@@ -132,6 +132,66 @@ class JumpWidgetModelTest {
         assertFalse(items.any { it.title in raw })
     }
 
+    @Test fun sourceDefaultsToClaudeAndSurvivesSave() {
+        val b = JumpWidgetModel.pick(items)
+        assertTrue(b.all { it.source == "claude" })
+        // 之後有第二種來源：存檔讀回來不變
+        val mixed = JumpWidgetModel.pick(items.map { if (it.id == "local_07") it.copy(source = "antigravity") else it })
+        val back = JumpWidgetModel.decode(JumpWidgetModel.encode(Snapshot(mixed, t0)))
+        assertEquals("antigravity", back.buttons.first { it.id == "local_07" }.source)
+        // 舊版存檔沒有來源欄位：當成 Claude
+        assertEquals("claude", JumpWidgetModel.decode("{\"buttons\":[{\"id\":\"a\",\"alias\":\"x\"}]}").buttons.single().source)
+    }
+
+    @Test fun sectionsGroupBySourceClaudeFirst() {
+        val b = JumpWidgetModel.pick(items)
+        // 目前只有一個區塊，順序跟 pick 一樣
+        assertEquals(listOf("claude"), JumpWidgetModel.sections(b).map { it.source })
+        assertEquals(b, JumpWidgetModel.sections(b).single().buttons)
+        assertTrue(JumpWidgetModel.sections(emptyList()).isEmpty())
+        // 兩種來源：Claude 在前，各自一塊
+        val mixed = JumpWidgetModel.pick(items.map { if (it.id in setOf("local_07", "local_01")) it.copy(source = "antigravity") else it })
+        val secs = JumpWidgetModel.sections(mixed)
+        assertEquals(listOf("claude", "antigravity"), secs.map { it.source })
+        assertEquals(listOf(9, 2), secs.map { it.buttons.size })
+        assertEquals("Claude", JumpWidgetModel.sourceName("claude"))
+        assertEquals("Antigravity", JumpWidgetModel.sourceName("antigravity"))
+    }
+
+    @Test fun linesChunkByColumnsWithTitleFromSecondSection() {
+        val b = JumpWidgetModel.pick(items)                                              // 11 顆
+        val one = JumpWidgetModel.lines(b, 4)
+        assertEquals(listOf(4, 4, 3), one.map { (it as JumpWidgetModel.Line.Buttons).buttons.size })   // 第一個區塊沒有標題列
+        assertEquals(11, JumpWidgetModel.lines(b, 0).size)                               // 欄數最少 1
+        val mixed = JumpWidgetModel.pick(items.map { if (it.id in setOf("local_07", "local_01")) it.copy(source = "antigravity") else it })
+        val two = JumpWidgetModel.lines(mixed, 4)
+        assertEquals(5, two.size)                                                        // 4+4+1、標題、2
+        assertEquals(JumpWidgetModel.Line.Title("antigravity"), two[3])
+        assertEquals(2, (two[4] as JumpWidgetModel.Line.Buttons).buttons.size)
+        assertTrue(JumpWidgetModel.lines(emptyList(), 4).isEmpty())
+    }
+
+    @Test fun compactHeaderIsShort() {
+        val zone = ZoneId.of("Asia/Taipei")
+        val ok = Snapshot(JumpWidgetModel.pick(items), t0)
+        val full = JumpWidgetModel.header(ok, t0, zone)
+        val short = JumpWidgetModel.header(ok, t0, zone, compact = true)
+        assertEquals(full.text.removeSuffix(" 更新"), short.text)
+        assertFalse(short.warn)
+        val down = JumpWidgetModel.header(JumpWidgetModel.onFailure(ok, Failure.OFFLINE), t0, zone, compact = true)
+        assertTrue(down.warn && down.text.startsWith("斷線 "))
+        assertEquals("斷線", JumpWidgetModel.header(JumpWidgetModel.onFailure(Snapshot(), Failure.OFFLINE), t0, zone, compact = true).text)
+        assertEquals("更新中…", JumpWidgetModel.header(ok, t0, zone, refreshing = true, compact = true).text)
+    }
+
+    @Test fun columnsFromWidth() {
+        assertEquals(4, JumpWidgetModel.columns(0))        // 桌面沒給寬度
+        assertEquals(1, JumpWidgetModel.columns(90))
+        assertEquals(2, JumpWidgetModel.columns(180))
+        assertEquals(4, JumpWidgetModel.columns(380))
+        assertEquals(8, JumpWidgetModel.columns(2000))
+    }
+
     @Test fun decodeGarbageIsEmpty() {
         assertEquals(Snapshot(), JumpWidgetModel.decode(null))
         assertEquals(Snapshot(), JumpWidgetModel.decode("不是 JSON"))

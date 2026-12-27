@@ -116,6 +116,8 @@ docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直�
 - 除錯版的指令模式會讀 `files/command_feed/*.wav`（16 kHz 單聲道）當成聽到的話（模擬器沒辦法對麥克風講話）：`adb push` 到 /data/local/tmp 再 `run-as … cp`；release 不會執行
 - 對話跳轉在模擬器上測：模擬器連不到語音總機（要 Tailscale 帳號驗證），用假服務（只綁 127.0.0.1，回 `/voice-list`、`/sessions/open`、`/sessions/pick` 的虛構 JSON）＋除錯版把 `shared_prefs/settings.xml` 的 `bridgeBaseUrl` 改成 `http://10.0.2.2:<埠>`（除錯版才允許明文連 10.0.2.2）
 - 桌面小工具的清單不要用 `setRemoteAdapter(viewId, Intent)`（RemoteViewsService）：API 37 模擬器上系統不會去連那個服務，整個更新都不套用，畫面停在上一次的樣子。Android 12 以上用 `RemoteViews.RemoteCollectionItems`（見 `widget/JumpWidget.kt`）
+- 桌面小工具清單的一列裡用 `addView` 放子畫面時，先 `removeAllViews`：桌面會把新的 RemoteViews 套在舊的那一列上，不清空子畫面會越加越多
+- 小工具的來源圖示不放圖檔進 repo：執行時讀手機上那個 APP 的圖示（`JumpWidgets.sourceIcon`），沒裝就只寫名稱
 - 另一個對話可能正在用 emulator-5554：要操作畫面時另開測試機（`~/.android/avd/VHTest.avd`，`emulator -avd VHTest -port 5556`）
 
 ## 倬的偏好

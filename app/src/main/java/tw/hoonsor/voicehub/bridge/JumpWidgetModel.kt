@@ -14,7 +14,11 @@ import java.time.ZoneId
  */
 object JumpWidgetModel {
     /** 一顆按鈕：字就是暱稱 */
-    data class Button(val id: String, val alias: String, val lastActivity: Long = 0, val starred: Boolean = false)
+    data class Button(
+        val id: String, val alias: String, val lastActivity: Long = 0, val starred: Boolean = false,
+        /** 對話來源（目前只有 Claude）；小工具用它決定畫哪個圖示 */
+        val source: String = SessionJump.SOURCE_CLAUDE,
+    )
 
     /**
      * 小工具記住的東西。
@@ -45,7 +49,7 @@ object JumpWidgetModel {
     fun pick(items: List<SessionJump.Item>, blocked: Map<String, Block> = emptyMap(), nowMs: Long = 0): List<Button> =
         items.asSequence()
             .filter { !it.closed }
-            .mapNotNull { i -> i.aliases.firstOrNull { it.isNotBlank() }?.let { Button(i.id, it.trim(), i.lastActivity, i.starred) } }
+            .mapNotNull { i -> i.aliases.firstOrNull { it.isNotBlank() }?.let { Button(i.id, it.trim(), i.lastActivity, i.starred, i.source) } }
             .filter { b -> !isBlocked(blocked[b.id], b.lastActivity, nowMs) }
             .distinctBy { it.id }
             .sortedWith(compareByDescending<Button> { it.starred }.thenBy { SessionJump.norm(it.alias) }.thenBy { it.id })
@@ -54,6 +58,42 @@ object JumpWidgetModel {
     /** 記號還算不算數：對話之後有新的活動（可能重新跑起來了）或放太久就不算 */
     private fun isBlocked(b: Block?, lastActivity: Long, nowMs: Long): Boolean =
         b != null && b.lastActivity == lastActivity && (nowMs <= 0 || nowMs - b.atMs < BLOCK_TTL_MS)
+
+    // ---- 區塊：同一種來源的按鈕放在一起 ----
+
+    /** 一個區塊＝一種來源的全部按鈕（按鈕順序照 [pick]） */
+    data class Section(val source: String, val buttons: List<Button>)
+
+    /** Claude 排第一，其他來源照名稱；目前只會有 Claude 一個區塊 */
+    fun sections(buttons: List<Button>): List<Section> =
+        buttons.groupBy { it.source }.map { Section(it.key, it.value) }
+            .sortedWith(compareBy<Section> { it.source != SessionJump.SOURCE_CLAUDE }.thenBy { it.source })
+
+    /** 區塊標題列上的名稱 */
+    fun sourceName(source: String): String = when (source) {
+        SessionJump.SOURCE_CLAUDE -> "Claude"
+        else -> source.replaceFirstChar { it.uppercase() }
+    }
+
+    /** 清單的一列：區塊標題，或一排按鈕 */
+    sealed interface Line {
+        data class Title(val source: String) : Line
+        data class Buttons(val buttons: List<Button>) : Line
+    }
+
+    /**
+     * 依欄數排成一列一列。第一個區塊的標題不在這裡（它在小工具最上面那一行，不跟著捲），
+     * 第二個區塊起各有一列標題。
+     */
+    fun lines(buttons: List<Button>, columns: Int): List<Line> {
+        val n = columns.coerceAtLeast(1)
+        return sections(buttons).flatMapIndexed { i, sec ->
+            (if (i == 0) emptyList() else listOf(Line.Title(sec.source))) + sec.buttons.chunked(n).map { Line.Buttons(it) }
+        }
+    }
+
+    /** 小工具寬度（dp）→ 欄數：左右邊距共 10dp，一欄至少 82dp（76dp 的按鈕＋6dp 間距） */
+    fun columns(widthDp: Int): Int = if (widthDp <= 0) 4 else ((widthDp - 10) / 82).coerceIn(1, 8)
 
     // ---- 狀態變化 ----
 
@@ -85,10 +125,17 @@ object JumpWidgetModel {
     /** 標題列。[warn]＝用琥珀色（提醒這不是最新的） */
     data class Header(val text: String, val warn: Boolean)
 
-    fun header(s: Snapshot, nowMs: Long, zone: ZoneId, refreshing: Boolean = false): Header {
+    fun header(s: Snapshot, nowMs: Long, zone: ZoneId, refreshing: Boolean = false, compact: Boolean = false): Header {
         if (refreshing) return Header("更新中…", false)
         val time = if (s.fetchedAtMs > 0) clock(s.fetchedAtMs, nowMs, zone) else null
         val why = s.failure?.let(::failureLabel)
+        // 窄的小工具（兩欄以下）那一行還要放來源圖示與名稱，只留最短的寫法；出問題一樣是琥珀色
+        if (compact) return when {
+            why != null && time != null -> Header("斷線 $time", true)
+            why != null -> Header("斷線", true)
+            time != null -> Header(time, false)
+            else -> Header("", false)
+        }
         return when {
             why != null && time != null -> Header("$why · $time 的清單", true)
             why != null -> Header(why, true)
@@ -128,7 +175,7 @@ object JumpWidgetModel {
         if (s.failure != null) put("failure", s.failure)
         put("buttons", JSONArray().apply {
             s.buttons.forEach { b ->
-                put(JSONObject().put("id", b.id).put("alias", b.alias).put("la", b.lastActivity).put("star", b.starred))
+                put(JSONObject().put("id", b.id).put("alias", b.alias).put("la", b.lastActivity).put("star", b.starred).put("src", b.source))
             }
         })
         put("blocked", JSONObject().apply {
@@ -144,7 +191,7 @@ object JumpWidgetModel {
             val b = arr.optJSONObject(i) ?: return@mapNotNull null
             val id = b.optString("id", "")
             val alias = b.optString("alias", "")
-            if (id.isEmpty() || alias.isEmpty()) null else Button(id, alias, b.optLong("la", 0), b.optBoolean("star", false))
+            if (id.isEmpty() || alias.isEmpty()) null else Button(id, alias, b.optLong("la", 0), b.optBoolean("star", false), b.optString("src", "").ifEmpty { SessionJump.SOURCE_CLAUDE })
         }
         val bl = o.optJSONObject("blocked")
         val blocked = if (bl == null) emptyMap() else bl.keys().asSequence().mapNotNull { id ->

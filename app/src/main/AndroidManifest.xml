@@ -116,6 +116,13 @@
             android:exported="true"
             android:label="@string/settings_label" />
 
+        <!-- 對話跳轉（F47）：輸入暱稱開電腦 A 的 Claude 對話；一進來就叫出鍵盤 -->
+        <activity
+            android:name=".ui.JumpActivity"
+            android:exported="false"
+            android:label="@string/jump_label"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+
         <!-- 系統「預設數位助理」：長按電源鍵或手勢時由系統呼叫 -->
         <service
             android:name=".assistant.VoiceService"

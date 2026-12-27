@@ -48,10 +48,13 @@ app/src/main/java/tw/hoonsor/voicehub/
 ├─ indicator/             錄音指示（v0.43.0）：RecordingIndicatorReceiver（有序廣播 tw.hoonsor.action.RECORDING_INDICATOR）、
 │                         RecordingIndicator（每個來源一顆膠囊、逾時、讓位指令膠囊）、RecordingCapsule（無障礙疊加層 View）、
 │                         RecordingIndicatorLogic（純邏輯，RecordingIndicatorLogicTest）；契約見 docs/AGENT_PROTOCOL.md 附錄 A
+├─ bridge/                語音總機（電腦 A 的 40 號 session-bridge）：SessionBridge（句型判斷＋HTTP 用戶端）、
+│                         SessionJump（對話跳轉 F47 的純邏輯：清單解析、篩選排序、開啟回應判斷，SessionJumpTest）、
+│                         ClaudeLink（開 claude.ai/code 網址：先指定 Claude App，不行才交給瀏覽器；語音與跳轉畫面共用）
 ├─ dispatch/              語音派工：DispatchTrigger（觸發詞）、DispatchClient（HTTP）、DispatchQueue（離線暫存）、DispatchService
 ├─ data/                  Settings、KeyVault
 ├─ manual/                Manual：說明書解析、搜尋、依手機實際偵測結果判斷「可用／規劃中／未安裝」（純邏輯，ManualTest）
-└─ ui/                    MainActivity（動作／說明書／測試台／健康檢查／設定）、Screens、ManualScreen、Common、Icons（手繪向量）、theme（唯一色票）
+└─ ui/                    MainActivity（動作／說明書／測試台／健康檢查／設定）、JumpActivity（對話跳轉畫面，需求與分步計畫見 docs/SESSION_JUMP.md）、Screens、ManualScreen、Common、Icons（手繪向量）、theme（唯一色票）
 docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直接打包成 assets/MANUAL.md
 ```
 
@@ -109,6 +112,7 @@ docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直�
 - 指令模式的麥克風前台服務**必須從前景啟動**（Android 14 起背景啟動會被靜音）：一律經過透明跳板 `CommandToggleActivity`；從其他 APP（Agent API）開啟時用 `AssistantLauncher.startFromBackground`（無障礙或 1 像素上層視窗）。模擬器驗證：`dumpsys audio` 要看到 `not silenced`
 - 離線辨識模型輸出簡體字，要經 `ZhConvert`；常見同音錯字在 `CommandRules.fixOffline`（「應量」→「音量」）
 - 除錯版的指令模式會讀 `files/command_feed/*.wav`（16 kHz 單聲道）當成聽到的話（模擬器沒辦法對麥克風講話）：`adb push` 到 /data/local/tmp 再 `run-as … cp`；release 不會執行
+- 對話跳轉在模擬器上測：模擬器連不到語音總機（要 Tailscale 帳號驗證），用假服務（只綁 127.0.0.1，回 `/voice-list`、`/sessions/open`、`/sessions/pick` 的虛構 JSON）＋除錯版把 `shared_prefs/settings.xml` 的 `bridgeBaseUrl` 改成 `http://10.0.2.2:<埠>`（除錯版才允許明文連 10.0.2.2）
 - 另一個對話可能正在用 emulator-5554：要操作畫面時另開測試機（`~/.android/avd/VHTest.avd`，`emulator -avd VHTest -port 5556`）
 
 ## 倬的偏好

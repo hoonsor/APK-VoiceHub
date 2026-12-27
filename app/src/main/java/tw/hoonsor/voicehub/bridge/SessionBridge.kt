@@ -646,6 +646,27 @@ class SessionBridgeClient(
         }
     }
 
+    /**
+     * 原樣的 HTTP 回應（對話跳轉畫面要清單與錯誤碼，不只要 speak）。
+     * 連線失敗時 [error] 有值、[code] 是 0、[body] 是 null。內容可能含對話標題：只記 HTTP 狀態與耗時。
+     */
+    class Raw(val code: Int, val body: String?, val error: Throwable? = null)
+
+    /** GET [path]，不解讀內容；[label] 只用在紀錄 */
+    suspend fun getRaw(path: String, label: String, timeoutMs: Int = TIMEOUT_MS): Raw = withContext(Dispatchers.IO) {
+        val start = System.currentTimeMillis()
+        try {
+            val r = transport(baseUrl().trim().trimEnd('/') + path, timeoutMs)
+            onLog?.invoke("$label HTTP ${r.code} ${System.currentTimeMillis() - start}ms")
+            Raw(r.code, r.body)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onLog?.invoke("$label 連線失敗 ${e.javaClass.simpleName} ${System.currentTimeMillis() - start}ms")
+            Raw(0, null, e)
+        }
+    }
+
     /** POST 已經送到電腦 A，等回應時逾時（跟連不上不同：電腦可能已經在處理） */
     class SentNoReply(cause: Throwable) : java.io.IOException("sent, no reply", cause)
 

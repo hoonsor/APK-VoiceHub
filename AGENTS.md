@@ -104,6 +104,13 @@ docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直�
 - 不把對話全文、行程內容全文寫進 Log（遮罩只擋固定樣式）
 - 1.1.0「傳給 Claude」：`HLog.upload` 寫進備份資料夾、只留 5 份；內建動作 `log_upload` 在主執行緒執行，所以用 `uploadAsync`（不要在主執行緒呼叫 `upload`）；電腦端用技能 hoonsor-applog（#抓Log）讀
 
+## 小工具預覽圖（2026-12-28 倬要求，必做）
+- 每個桌面小工具都要同時有 `previewImage`（PNG）和 `previewLayout`。倬的桌面只讀 `previewImage`，沒有就只顯示 APP 圖示；`WidgetPreviewImageTest` 會擋下漏掉的
+- 新增小工具或改了預覽版面，同一版重產圖：在 `app/src/debug/java/tw/hoonsor/voicehub/dev/WidgetPreviewRenderer.kt` 的 `SPECS` 加一筆，裝 prod debug 版到測試機後執行
+  `adb shell am instrument -w tw.hoonsor.voicehub/tw.hoonsor.voicehub.dev.WidgetPreviewRenderer`，
+  再把 `/sdcard/Android/data/tw.hoonsor.voicehub/files/*_preview_image.png` 拉回 `app/src/main/res/drawable-xxhdpi/`（Git Bash 要先 `export MSYS_NO_PATHCONV=1`）
+- 其他 APP 的共同規則在 `D:\01-Project\36-Claude使用流程改善\skills\hoonsor-android-app\SKILL.md`「桌面小工具」
+
 ## 絕對不要重踩的坑
 - Gradle 用 JDK 25 會失敗；中文路徑會讓 Gradle 出錯（程式碼放 `D:\dev\APK-VoiceHub`）
 - `backup_rules`／`data_extraction_rules` 不能 `exclude` 沒有被 `include` 的檔案，lint 會擋 release

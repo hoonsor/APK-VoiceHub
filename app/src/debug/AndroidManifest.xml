@@ -2,6 +2,11 @@
 <!-- debug 版專用：模擬器連電腦本機測試服務（見 res/xml/network_security_config.xml） -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- 產生小工具預覽圖，用法見 AGENTS.md「小工具預覽圖」 -->
+    <instrumentation
+        android:name="tw.hoonsor.voicehub.dev.WidgetPreviewRenderer"
+        android:targetPackage="${applicationId}" />
+
     <application
         android:networkSecurityConfig="@xml/network_security_config"
         tools:ignore="UnusedAttribute" />

@@ -54,7 +54,7 @@ fun AutoBackupCard() {
     Card {
         ToggleRow(
             "每天自動備份設定",
-            "存到 $folder，用 Dropsync 同步到 Dropbox。內容沒變就不另存，只留最近 ${AutoBackup.KEEP} 份；API key 不備份。",
+            "存到 $folder，用 Dropsync 同步到 Dropbox。內容沒變就不另存，${AutoBackup.KEEP_RULE}；API key 不備份。",
             on,
         ) { on = it; AutoBackup.setEnabled(ctx, it) }
         Text(status, color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))

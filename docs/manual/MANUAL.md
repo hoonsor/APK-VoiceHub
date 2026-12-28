@@ -2358,7 +2358,7 @@ Podcast 改名只改 SoundFlow 裡的名稱，新知網站上不變；隨時可�
 ## 備份手勢精靈
 <!-- action: com.gesturebox.auto:backup_export -->
 
-立刻把全部腳本、工作流和模板圖備份一份到手機的 Documents/HoonsorBackup/GestureBox/（和每日自動備份同一個資料夾，用 Dropsync 就會同步到 Dropbox），最多保留 7 份。不會改到任何腳本。需要 Android 10 以上。
+立刻把全部腳本、工作流和模板圖備份一份到手機的 Documents/HoonsorBackup/GestureBox/（和每日自動備份同一個資料夾，用 Dropsync 就會同步到 Dropbox），超過 7 天自動刪、至少留最新 3 份。不會改到任何腳本。需要 Android 10 以上。
 
 - 「備份手勢精靈」
 - 「把手勢精靈的腳本備份起來」
@@ -3055,7 +3055,7 @@ Podcast 改名只改 SoundFlow 裡的名稱，新知網站上不變；隨時可�
 語音總控每天會把設定（常用地點、語音修正詞、提醒設定等）存一份到手機的 `Documents/HoonsorBackup/VoiceHub/`，再由 Dropsync 同步到 Dropbox。
 
 - 位置：設定 › 自動備份。可以關掉、看上次備份時間、按「立即備份」。
-- 內容沒變就不另存；只留最近 7 份。
+- 內容沒變就不另存；超過 7 天自動刪、至少留最新 3 份。
 - API key 不備份，換手機要重新輸入。
 - 還原：從 Dropbox 下載備份檔到手機，設定 › 自動備份 › 從備份檔還原，選那個 `.json` 檔。目前的設定會被取代。
 - Dropsync 只要設定一次：安裝 Dropsync（Autosync for Dropbox），新增同步資料夾，手機端選 `Documents/HoonsorBackup`、Dropbox 端選一個資料夾，同步方式選「只上傳」或「雙向」，並把 Dropsync 設成電池不限制。其他自製 APP 的備份也放在同一個資料夾，一次設定全部都同步。

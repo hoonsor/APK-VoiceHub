@@ -54,7 +54,8 @@ import java.util.concurrent.TimeUnit;
  * 6.（1.3.0）{@link #moveFolder}：搬到某資料夾底下的子資料夾並立刻試寫，失敗自動退回；桌面「App 備份位置」
  *    透過 {@link BackupTriggerProvider} 的 setFolder 呼叫它，一次改好多個 APP。
  *
- * 規則：內容和上一次完全一樣就不另存一份（不會讓 Dropbox 塞滿相同檔案）；每個 APP 只留最近 {@link #KEEP} 份。
+ * 規則：內容和上一次完全一樣就不另存一份（不會讓 Dropbox 塞滿相同檔案）；超過 {@link #KEEP_DAYS} 天的刪掉，
+ * 但至少留最新 {@link #KEEP_MIN} 份、最多留 {@link #KEEP} 份。1.4.0：上一份檔案被刪掉時，內容沒變也會重存。
  * 金鑰（API key、Keystore 加密的資料）不要放進備份：換手機後本來就解不開，也不該離開手機。
  */
 public final class AutoBackup {
@@ -84,7 +85,14 @@ public final class AutoBackup {
         }
     }
 
+    /** 最多留幾份 */
     public static final int KEEP = 7;
+    /** 1.4.0：超過幾天的舊備份要刪（依檔名的日期） */
+    public static final int KEEP_DAYS = 7;
+    /** 1.4.0：不管多舊都至少留最新幾份（很少改資料的 APP 才不會一份都不剩） */
+    public static final int KEEP_MIN = 3;
+    /** 1.4.0：設定頁說明清除規則用的文字 */
+    public static final String KEEP_RULE = "超過 " + KEEP_DAYS + " 天自動刪、至少留最新 " + KEEP_MIN + " 份";
     public static final String ROOT = "Documents/HoonsorBackup/";
     static final int JOB_ID = 0x4B4B0001;
     private static final String PREFS = "hoonsor_autobackup";
@@ -315,22 +323,26 @@ public final class AutoBackup {
             if (tmp.length() == 0) throw new IllegalStateException("備份內容是空的");
             String hash = sha256(tmp);
             SharedPreferences p = prefs(app);
-            if (!force && hash.equals(p.getString("lastHash", "")) && p.getString("lastFile", null) != null) {
-                p.edit().putLong("lastSuccess", System.currentTimeMillis()).remove("lastError").apply();
-                log("內容沒變，沿用 " + p.getString("lastFile", null));
+            Uri tree = customFolder(app);
+            String last = p.getString("lastFile", null);
+            boolean same = !force && last != null && hash.equals(p.getString("lastHash", ""));
+            if (same && lastFileExists(app)) {
+                p.edit().putLong("lastSuccess", System.currentTimeMillis()).putBoolean("lastWrote", false).remove("lastError").apply();
+                log("內容沒變，沿用 " + last);
+                if (tree == null) prune(app, s); else pruneTree(app, tree, s);
                 return null;
             }
+            if (same) log("上次的備份檔 " + last + " 不見了，重新存一份");
             String name = fileName(s.appName(), s.extension(), new Date());
-            Uri tree = customFolder(app);
             if (tree == null) {
-                insert(app, s, name, tmp);
+                name = insert(app, s, folder(s), name, tmp);
                 prune(app, s);
             } else {
-                insertTree(app, tree, s, name, tmp);
+                name = insertTree(app, tree, s, name, tmp);
                 pruneTree(app, tree, s);
             }
             p.edit().putLong("lastSuccess", System.currentTimeMillis()).putString("lastHash", hash)
-                    .putString("lastFile", name).remove("lastError").apply();
+                    .putString("lastFile", name).putBoolean("lastWrote", true).remove("lastError").apply();
             log("已備份 " + name + "（" + tmp.length() + " bytes，" + (tree == null ? ROOT + s.appName() + "/" : "自選資料夾") + "）");
             return null;
         } catch (Throwable t) {
@@ -357,15 +369,16 @@ public final class AutoBackup {
         return MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
     }
 
-    private static void insert(Context c, Source s, String name, File tmp) throws Exception {
+    /** 用 MediaStore 寫到 dir（例如 Documents/HoonsorBackup/App/；資料夾不在會自動建立），回傳實際檔名 */
+    private static String insert(Context c, Source s, String dir, String name, File tmp) throws Exception {
         ContentResolver cr = c.getContentResolver();
         ContentValues v = new ContentValues();
         v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
         v.put(MediaStore.MediaColumns.MIME_TYPE, s.mimeType());
-        v.put(MediaStore.MediaColumns.RELATIVE_PATH, folder(s));
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, dir);
         v.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri uri = cr.insert(collection(), v);
-        if (uri == null) throw new IllegalStateException("無法在 " + folder(s) + " 建立檔案");
+        if (uri == null) throw new IllegalStateException("無法在 " + dir + " 建立檔案");
         try (OutputStream out = cr.openOutputStream(uri); InputStream in = new FileInputStream(tmp)) {
             if (out == null) throw new IllegalStateException("無法寫入備份檔");
             byte[] buf = new byte[64 * 1024];
@@ -378,11 +391,92 @@ public final class AutoBackup {
         ContentValues done = new ContentValues();
         done.put(MediaStore.MediaColumns.IS_PENDING, 0);
         cr.update(uri, done, null, null);
+        return displayName(cr, uri, MediaStore.MediaColumns.DISPLAY_NAME, name);
     }
 
-    /** 寫到使用者自選的資料夾（SAF） */
-    private static void insertTree(Context c, Uri tree, Source s, String name, File tmp) throws Exception {
+    /** 系統可能改檔名（同名加 (1)），記實際的檔名；查不到就用原本要的名稱 */
+    private static String displayName(ContentResolver cr, Uri uri, String column, String fallback) {
+        try (Cursor cur = cr.query(uri, new String[]{column}, null, null, null)) {
+            if (cur != null && cur.moveToFirst() && cur.getString(0) != null) return cur.getString(0);
+        } catch (Exception ignored) { }
+        return fallback;
+    }
+
+    /** 1.4.0：上次寫出的備份檔還在不在（被清空、被同步軟體刪掉時是 false） */
+    public static boolean lastFileExists(Context c) {
+        if (Build.VERSION.SDK_INT < 29) return false;
+        String name = lastFile(c);
+        if (name == null) return false;
         ContentResolver cr = c.getContentResolver();
+        Uri tree = customFolder(c);
+        try {
+            if (tree != null) {
+                Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, dirDoc(c, tree));
+                try (Cursor cur = cr.query(children, new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+                    while (cur != null && cur.moveToNext()) if (name.equals(cur.getString(0))) return true;
+                }
+                return false;
+            }
+            Uri file = null;
+            try (Cursor cur = cr.query(collection(), new String[]{MediaStore.MediaColumns._ID},
+                    MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                    new String[]{folder(loadSource(c)), name}, null)) {
+                if (cur != null && cur.moveToFirst()) file = ContentUris.withAppendedId(collection(), cur.getLong(0));
+            }
+            if (file == null) return false;
+            // 資料庫有紀錄不代表檔案還在，實際打開一次
+            try (android.os.ParcelFileDescriptor fd = cr.openFileDescriptor(file, "r")) { return fd != null; }
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 1.4.0：最近一次成功是真的寫了新檔（true），還是內容沒變沿用上一份（false） */
+    public static boolean lastWrote(Context c) {
+        return prefs(c).getBoolean("lastWrote", false);
+    }
+
+    private static boolean docExists(ContentResolver cr, Uri tree, String doc) {
+        try (Cursor cur = cr.query(DocumentsContract.buildDocumentUriUsingTree(tree, doc),
+                new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID}, null, null, null)) {
+            return cur != null && cur.moveToFirst();
+        } catch (SecurityException e) {
+            return true;   // 沒權限不是「不見了」，讓後面的寫入回報權限問題
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * 內部儲存空間 Documents／Download 底下的資料夾 → MediaStore 的相對路徑（可以不靠 SAF 重建）；其他位置回 null。
+     * "primary:Documents/HoonsorBackup/VoiceHub" → "Documents/HoonsorBackup/VoiceHub/"（純邏輯，有測試）
+     */
+    public static String mediaPath(String docId) {
+        if (docId == null || !docId.startsWith("primary:")) return null;
+        String path = docId.substring("primary:".length());
+        while (path.endsWith("/")) path = path.substring(0, path.length() - 1);
+        boolean ok = path.equals("Documents") || path.startsWith("Documents/") || path.equals("Download") || path.startsWith("Download/");
+        return ok ? path + "/" : null;
+    }
+
+    /** 寫到使用者自選的資料夾（SAF），回傳實際檔名。1.4.0：資料夾被刪掉時先重建 */
+    private static String insertTree(Context c, Uri tree, Source s, String name, File tmp) throws Exception {
+        ContentResolver cr = c.getContentResolver();
+        String dir = dirDoc(c, tree);
+        if (!docExists(cr, tree, dir)) {
+            String root = DocumentsContract.getTreeDocumentId(tree);
+            if (!dir.equals(root) && docExists(cr, tree, root)) {
+                String made = findOrCreateDir(cr, tree, root, dir.substring(Math.max(dir.lastIndexOf('/'), dir.lastIndexOf(':')) + 1));
+                prefs(c).edit().putString("folderDoc", made).commit();
+                log("備份資料夾不見了，已重建 " + treeLabel(made));
+            } else {
+                // 選的資料夾本身被刪：SAF 沒有上一層的權限，改由 MediaStore 在同一個位置重建，之後 SAF 權限照樣能用
+                String path = mediaPath(dir);
+                if (path == null) throw new IllegalStateException("備份資料夾「" + folderLabel(c, s) + "」不見了，請重新選資料夾或改回預設");
+                log("備份資料夾不見了，重建 " + path);
+                return insert(c, s, path, name, tmp);
+            }
+        }
         Uri doc;
         try {
             doc = DocumentsContract.createDocument(cr, DocumentsContract.buildDocumentUriUsingTree(tree, dirDoc(c, tree)), s.mimeType(), name);
@@ -399,9 +493,10 @@ public final class AutoBackup {
             try { DocumentsContract.deleteDocument(cr, doc); } catch (Exception ignored) { }
             throw e;
         }
+        return displayName(cr, doc, DocumentsContract.Document.COLUMN_DISPLAY_NAME, name);
     }
 
-    /** 自選資料夾裡同樣只刪這個 APP 的舊備份（檔名符合格式才碰），保留最近 KEEP 份 */
+    /** 自選資料夾裡同樣只刪這個 APP 的舊備份（檔名符合格式才碰），規則見 {@link #expired} */
     private static void pruneTree(Context c, Uri tree, Source s) {
         ContentResolver cr = c.getContentResolver();
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, dirDoc(c, tree));
@@ -416,7 +511,7 @@ public final class AutoBackup {
         } catch (Exception ignored) {
             return;
         }
-        for (String old : toDelete(names, s.appName(), s.extension(), KEEP)) {
+        for (String old : expired(names, s.appName(), s.extension(), new Date())) {
             try {
                 DocumentsContract.deleteDocument(cr, DocumentsContract.buildDocumentUriUsingTree(tree, ids.get(names.indexOf(old))));
             } catch (Exception ignored) {
@@ -425,7 +520,7 @@ public final class AutoBackup {
         }
     }
 
-    /** 只刪這個 APP 自己寫的、檔名符合格式的舊備份，保留最近 KEEP 份 */
+    /** 只刪這個 APP 自己寫的、檔名符合格式的舊備份，規則見 {@link #expired} */
     private static void prune(Context c, Source s) {
         ContentResolver cr = c.getContentResolver();
         List<String> names = new ArrayList<>();
@@ -441,7 +536,7 @@ public final class AutoBackup {
         } catch (Exception ignored) {
             return;
         }
-        for (String old : toDelete(names, s.appName(), s.extension(), KEEP)) {
+        for (String old : expired(names, s.appName(), s.extension(), new Date())) {
             int i = names.indexOf(old);
             try {
                 cr.delete(ContentUris.withAppendedId(collection(), ids.get(i)), null, null);
@@ -469,6 +564,24 @@ public final class AutoBackup {
         for (String n : names) if (isBackupName(n, app, ext)) mine.add(n);
         Collections.sort(mine, Collections.reverseOrder());
         return mine.size() <= keep ? new ArrayList<>() : new ArrayList<>(mine.subList(keep, mine.size()));
+    }
+
+    /**
+     * 1.4.0 清除規則：依檔名新到舊排序，最新 KEEP_MIN 份一定留；第 KEEP 份以後的刪；中間的超過 KEEP_DAYS 天才刪。
+     */
+    public static List<String> expired(List<String> names, String app, String ext, Date now) {
+        List<String> mine = new ArrayList<>();
+        for (String n : names) if (isBackupName(n, app, ext)) mine.add(n);
+        Collections.sort(mine, Collections.reverseOrder());
+        String cutoff = fileName(app, ext, new Date(now.getTime() - TimeUnit.DAYS.toMillis(KEEP_DAYS)));
+        int stamp = app.length() + 1;
+        List<String> out = new ArrayList<>();
+        for (int i = KEEP_MIN; i < mine.size(); i++) {
+            // 只比 yyyyMMdd-HHmm 那 13 個字
+            boolean old = mine.get(i).substring(stamp, stamp + 13).compareTo(cutoff.substring(stamp, stamp + 13)) < 0;
+            if (i >= KEEP || old) out.add(mine.get(i));
+        }
+        return out;
     }
 
     static String sha256(File f) throws Exception {

@@ -45,7 +45,8 @@ public class BackupTriggerProvider extends ContentProvider {
     public static final String METHOD_RUN = "run";
     /** 1.3.0：改備份資料夾（見 {@link AutoBackup#moveFolder}） */
     public static final String METHOD_SET_FOLDER = "setFolder";
-    public static final int API = 2;
+    /** 3（1.4.0）：多回報 wrote、fileExists */
+    public static final int API = 3;
 
     @Override public boolean onCreate() { return true; }
 
@@ -106,6 +107,8 @@ public class BackupTriggerProvider extends ContentProvider {
         if (le != null) b.putString("lastError", le);
         String lf = AutoBackup.lastFile(c);
         if (lf != null) b.putString("lastFile", lf);
+        b.putBoolean("wrote", AutoBackup.lastWrote(c));
+        b.putBoolean("fileExists", AutoBackup.lastFileExists(c));
         return b;
     }
 

@@ -570,6 +570,14 @@ fun SettingsScreen() {
                 pinMsg = if (tw.hoonsor.voicehub.widget.OutcomeWidgets.requestPin(context)) "" else "這個桌面不能從這裡加，請長按桌面空白處，從小工具清單找「語音總控」的「分享成果」。"
             }
             ResultText(pinMsg, null)
+            Spacer(Modifier.height(8.dp))
+            var clipTileMsg by remember { mutableStateOf("") }
+            HelpText("有些社群 APP 只能複製連結，不能按分享。把「分享剛複製的網址」加進通知列：複製連結後下拉通知列點它，就會開同一個分享畫面，看過再按「送出」。")
+            Spacer(Modifier.height(8.dp))
+            OutlineButton("把「分享剛複製的網址」加到快速設定") {
+                tw.hoonsor.voicehub.share.ClipShareTileService.requestAdd(context) { clipTileMsg = it }
+            }
+            ResultText(clipTileMsg, null)
         }
         }
 

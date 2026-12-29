@@ -15,6 +15,7 @@
     <string name="widget_open_label">開啟對話</string>
     <string name="tile_label">語音總控</string>
     <string name="share_label">分享給專案學習</string>
+    <string name="clip_tile_label">分享剛複製的網址</string>
     <string name="a11y_label">語音總控音量鍵</string>
     <string name="a11y_description">讓音量鍵「加、減、加」在背景也能馬上叫出語音總控。只接收音量鍵，不讀取畫面內容，按鍵照常調整音量。</string>
     <string name="outcome_widget_label">分享成果</string>

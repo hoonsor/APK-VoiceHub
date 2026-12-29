@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 手繪剪貼簿＋往右上送出的箭頭（快速設定磚「分享剛複製的網址」） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M15.8,5h1.4a1.8,1.8 0,0 1,1.8 1.8v12.4a1.8,1.8 0,0 1,-1.8 1.8H6.8a1.8,1.8 0,0 1,-1.8 -1.8V6.8a1.8,1.8 0,0 1,1.8 -1.8h1.4" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M9.6,3h4.8a1,1 0,0 1,1 1v1.8a1,1 0,0 1,-1 1H9.6a1,1 0,0 1,-1 -1V4a1,1 0,0 1,1 -1z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M9,17l6,-6M10.6,11H15v4.4" />
+</vector>

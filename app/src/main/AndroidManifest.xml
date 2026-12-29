@@ -110,6 +110,26 @@
             </intent-filter>
         </activity>
 
+        <!-- 快速設定磚「分享剛複製的網址」（F50）與透明跳板。跳板會讀剪貼簿，一定要 exported=false，不讓其他 APP 觸發 -->
+        <service
+            android:name=".share.ClipShareTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_clip"
+            android:label="@string/clip_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <activity
+            android:name=".share.ClipShareActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="@string/clip_tile_label"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- 設定、健康檢查、API 測試台 -->
         <activity
             android:name=".ui.MainActivity"

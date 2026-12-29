@@ -581,6 +581,21 @@ fun SettingsScreen() {
         }
         }
 
+        FoldSection("settings", "radar", "新知雷達與 Podcast", "桌面小工具、YouTube 轉 Podcast") {
+        Card {
+            val context = LocalContext.current
+            var pinMsg by remember { mutableStateOf("") }
+            HelpText("小工具顯示新知雷達網站最新一批新知，以及 Podcast 做到哪。資料由電腦 A 的語音總機提供。")
+            Spacer(Modifier.height(8.dp))
+            OutlineButton("把新知雷達加到桌面") {
+                pinMsg = if (tw.hoonsor.voicehub.widget.RadarWidgets.requestPin(context)) "" else "這個桌面不能從這裡加，請長按桌面空白處，從小工具清單找「語音總控」的「新知雷達」。"
+            }
+            ResultText(pinMsg, null)
+            Spacer(Modifier.height(8.dp))
+            HelpText("YouTube 轉 Podcast：在 YouTube 按分享，選「${context.getString(tw.hoonsor.voicehub.R.string.podcast_share_label)}」就直接送出。NotebookLM 會做成中文 Podcast，做好後出現在 SoundFlow 的 Podcast 分頁。要聽影片原音，請改選 SoundFlow。")
+        }
+        }
+
         FoldSection("settings", "bridge", "語音總機（電腦 A 的 Claude 對話）", host(s.bridgeBaseUrl)) {
         Card {
             var bridgeUrl by remember { mutableStateOf(s.bridgeBaseUrl) }

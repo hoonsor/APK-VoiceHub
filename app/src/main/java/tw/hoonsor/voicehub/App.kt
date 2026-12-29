@@ -41,7 +41,7 @@ object Graph {
         app = context.applicationContext
         settings = Settings(app)
         dispatch = DispatchService(app) { settings.dispatchBaseUrl }
-        references = ReferenceOutbox(app, { settings.workshopBaseUrl }, { settings.inboxBaseUrl })
+        references = ReferenceOutbox(app, { settings.workshopBaseUrl }, { settings.inboxBaseUrl }, { settings.bridgeBaseUrl })
         registry = ToolRegistry(app)
         orchestrator = Orchestrator(app, settings, registry)
     }

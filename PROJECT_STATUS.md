@@ -1,5 +1,6 @@
 # PROJECT_STATUS — 語音總控（APK-VoiceHub）
 
+- v0.54.0（latest，2026-12-29）：桌面小工具「新知雷達」F51、分享選單「轉成 Podcast（NotebookLM）」F52；回滾標籤 `pre-merge-v0.54.0`。**電腦 A 的語音總機要升到 0.9.0 並重啟才會動**。正式標籤等倬同意
 - 目前版本：v0.53.0（正式版，2026-12-29 倬同意合併發版；上一個正式版是 v0.51.0，v0.52.x 一起帶出；回滾標籤 `pre-merge-v0.53.0`）。v0.52.1（已合併：清單有 `remote` 欄位就用它判斷手機開不開得了）；main 是 v0.52.0（桌面小工具「分享成果」F49，2026-12-27 合併）
 - 程式碼：`D:dev\APK-VoiceHub`；專案資料夾 `D:\01-Project\42-語音總控制APP`（CODE_LOCATION.txt 指過來）
 - 套件：`tw.hoonsor.voicehub`（LAB：`tw.hoonsor.voicehub.lab`）
@@ -30,6 +31,7 @@
 ## 版本歷程
 | 版本 | 日期 | commit | 變更 | 為什麼 |
 |---|---|---|---|---|
+| v0.54.0 | 2026-12-29 | feat/radar-widget | 桌面小工具「新知雷達」（F51）、分享選單「轉成 Podcast（NotebookLM）」（F52）；暫存補送改成某個服務連不上只跳過同服務的項目，不擋住其他服務 | 倬：想在桌面看到新知雷達，並把 YouTube 直接分享成 Podcast 到 SoundFlow 聽 |
 | v0.53.0 | 2026-12-29 | feat/clip-share-tile | 新增快速設定磚「分享剛複製的網址」（F50）：複製連結後下拉通知列點它，開同一個分享畫面 | 倬：有些社群軟體只能複製網址，沒辦法按分享 |
 | v0.52.3 | 2026-12-28 | feat/widget-preview-image | 兩個桌面小工具（對話跳轉、分享成果）補上預覽圖 previewImage；新增預覽圖產生器（debug 專用）與防漏測試 | 倬的桌面「新增小工具」頁只顯示語音總控圖示：桌面只讀 previewImage，原本只寫了 previewLayout |
 | v0.52.2 | 2026-12-28 | — | 共用模組 android-auto-backup 1.4.0：上一份備份檔不見時會重存（不再假成功）、備份資料夾被刪會重建、超過 7 天的舊備份自動刪但至少留最新 3 份 | 倬 2026-12-28 清空統一備份資料夾後按桌面一鍵備份，顯示 15 個完成但資料夾只有 5 個 App 有檔案：舊模組只比內容雜湊、不檢查上一份還在不在 |
@@ -286,6 +288,14 @@
 - [x] APP 內 Log 與匯出｜app/src/main/java/tw/hoonsor/log/｜所有自建 APP 都要 → 已回收為 android-logkit@1.0.0（2026-12-05）
 
 ## 交接紀錄
+
+### 2026-12-29／電腦 A（v0.54.0 新知雷達小工具與轉 Podcast，worktree `D:\dev\wt\radar`）
+- **完成**：F51、F52（見 FEATURES）。電腦端是 40 號 session-bridge v0.9.0（分支 `feat/radar`）與 27 號 v0.10.0（`runner/nlmQueue.mjs`）。
+- **決定**：手機只連語音總機。原因：27 號的同步密語不能放進公開 repo。倬說的「編輯開關」理解成分享選單多一個入口（推測是語音輸入的字，待倬確認）。
+- **放棄**：分享時完全沒有畫面。Android 15 起畫面一關，系統幾秒內就擋網路，電腦回得慢會送不出去（模擬器實測），所以送出期間留一張小卡片。
+- **驗證**：prod 單元測試全過；模擬器接真實資料：小工具顯示、點擊開網頁、斷線與恢復、三種分享情況、斷線暫存後補送。
+- **未驗**：倬的手機實機、ColorOS 分享選單的顯示位置、點「可以聽了」開 SoundFlow。
+- **下一步**：倬同意後合併並重啟語音總機（沒重啟前小工具顯示「語音總機要更新」，分享會先存在手機）；正式標籤等倬同意。
 
 ### 2026-12-28／電腦 A（v0.52.3 小工具預覽圖，worktree `D:\dev\wt\vh-widget-preview`）
 - **完成**：`jump_widget_info`、`outcome_widget_info` 加 `previewImage`；圖由 `WidgetPreviewRenderer` 渲染現有的預覽版面產生（虛構內容）；`WidgetPreviewImageTest` 防止之後漏掉。

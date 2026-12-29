@@ -176,7 +176,7 @@ object OutcomeWidgets {
     private fun openPage(app: Context) = PendingIntent.getActivity(app, 13, openIntent(app), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     /** 直向時的寬度（桌面回報的尺寸裡最窄的）；沒回報或不合理（比螢幕寬）回 0 */
-    private fun widthDp(ctx: Context, mgr: AppWidgetManager, id: Int): Int {
+    internal fun widthDp(ctx: Context, mgr: AppWidgetManager, id: Int): Int {
         val o = mgr.getAppWidgetOptions(id) ?: return 0
         @Suppress("DEPRECATION")
         val sizes = o.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)

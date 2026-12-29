@@ -26,4 +26,18 @@
     <string name="outcome_preview_2">紙雕風格動畫教學</string>
     <string name="outcome_preview_wait">影片重現・等你</string>
     <string name="outcome_preview_done">影片風格・完成</string>
+    <string name="podcast_share_label">轉成 Podcast（NotebookLM）</string>
+    <string name="radar_widget_label">新知雷達</string>
+    <string name="radar_widget_description">最新一批新知，以及 Podcast 做到哪。點一則打開。</string>
+    <string name="radar_small_label">則推薦新知</string>
+    <string name="radar_preview_count">今天 24 則新知</string>
+    <string name="radar_preview_1">用手機整理讀書筆記</string>
+    <string name="radar_preview_1_text">點一下打開 SoundFlow</string>
+    <string name="radar_preview_1_tag">可以聽了</string>
+    <string name="radar_preview_2">note-garden</string>
+    <string name="radar_preview_2_text">把零散筆記自動整理成主題地圖</string>
+    <string name="radar_preview_2_tag" translatable="false">GitHub</string>
+    <string name="radar_preview_3">三分鐘學會自動化</string>
+    <string name="radar_preview_3_text">示範怎麼讓電腦替你跑重複的工作</string>
+    <string name="radar_preview_3_tag">影片</string>
 </resources>

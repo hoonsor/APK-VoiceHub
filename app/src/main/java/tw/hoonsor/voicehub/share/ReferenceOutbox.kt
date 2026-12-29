@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import tw.hoonsor.log.HLog
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -25,6 +26,15 @@ object UploadPolicy {
         code in 200..299 -> Action.DONE
         code == 413 || code == 415 || code == 422 -> Action.DROP
         else -> Action.KEEP
+    }
+
+    const val PODCAST = "podcast"
+
+    /** 這一筆要送去哪個服務：語音總機、65 號海報工坊、101 號喜好收件匣 */
+    fun service(kind: String, target: String): String = when {
+        kind == PODCAST -> PODCAST
+        kind != "link" && (target.isBlank() || target == "poster") -> "workshop"
+        else -> "inbox"
     }
 
     /** multipart 文字欄位 */
@@ -85,12 +95,18 @@ object ShareText {
  * 傳不出去（Tailscale 沒開、A 關機）就留著，開對話畫面或按「立即補送」時再送，跟語音派工的暫存同一種做法。
  * 不經過任何雲端，也不交給語音總控的 AI。
  */
-class ReferenceOutbox(context: Context, private val baseUrl: () -> String, private val inboxUrl: () -> String = baseUrl) {
+class ReferenceOutbox(
+    context: Context,
+    private val baseUrl: () -> String,
+    private val inboxUrl: () -> String = baseUrl,
+    private val bridgeUrl: () -> String = baseUrl,
+) {
     private val app = context.applicationContext
     private val dir = File(app.filesDir, "share-outbox").apply { mkdirs() }
     private val lock = Mutex()
 
-    data class Report(val sent: Int, val dropped: List<String>, val remaining: Int, val message: String?)
+    /** [replies] 每一筆（檔名）收到的回覆：同一次補送好幾筆時，分得出哪句是誰的 */
+    data class Report(val sent: Int, val dropped: List<String>, val remaining: Int, val message: String?, val replies: Map<String, String> = emptyMap())
 
     val size: Int get() = dir.listFiles { f -> f.name.endsWith(".json") }?.size ?: 0
 
@@ -100,6 +116,19 @@ class ReferenceOutbox(context: Context, private val baseUrl: () -> String, priva
             JSONObject().put("kind", "link").put("target", target.key).put("url", url).put("text", text.take(1000))
                 .put("note", note).put("safe", safe).toString(),
         )
+    }
+
+    /** YouTube 轉 Podcast（F52）：先存再送，回傳要給倬看的一句話。連不上就留著，跟其他分享一起補送 */
+    suspend fun sendPodcast(url: String, title: String): String {
+        val meta = File(dir, UUID.randomUUID().toString() + ".json")
+        withContext(Dispatchers.IO) {
+            meta.writeText(JSONObject().put("kind", KIND_PODCAST).put("url", url).put("text", title).toString())
+        }
+        val rep = flush()
+        return when {
+            withContext(Dispatchers.IO) { meta.exists() } -> "連不上電腦 A，先存著，之後自動補送（請開 Tailscale）"
+            else -> rep.replies[meta.name] ?: "已送出"
+        }
     }
 
     suspend fun add(uri: Uri, note: String, safe: Boolean, target: ShareTarget = ShareTarget.POSTER) = withContext(Dispatchers.IO) {
@@ -118,32 +147,64 @@ class ReferenceOutbox(context: Context, private val baseUrl: () -> String, priva
         File(dir, "$id.json").writeText(JSONObject().put("kind", "image").put("target", target.key).put("note", note).put("safe", safe).put("mime", sendMime).toString())
     }
 
-    /** 依序補送；連不上就停，剩下的留著 */
+    /** 依序補送；某個服務連不上就跳過同一個服務的其他筆，留著下次送，不擋住別的服務 */
     suspend fun flush(): Report = lock.withLock {
         withContext(Dispatchers.IO) {
             var sent = 0
             var message: String? = null
             val dropped = mutableListOf<String>()
+            val replies = mutableMapOf<String, String>()
+            val down = mutableSetOf<String>()
             val pending = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedBy { it.lastModified() }
             for (meta in pending) {
                 val image = File(dir, meta.name.removeSuffix(".json") + ".img")
-                val (code, body) = runCatching { post(image, JSONObject(meta.readText())) }.getOrDefault(null to "")
+                val json = runCatching { JSONObject(meta.readText()) }.getOrNull() ?: continue
+                val service = UploadPolicy.service(json.optString("kind"), json.optString("target"))
+                if (service in down) continue
+                val (code, body) = runCatching { if (service == KIND_PODCAST) postPodcast(json) else post(image, json) }
+                    .onFailure { HLog.w("分享", "送出失敗 $service：${it.javaClass.simpleName}") }.getOrDefault(null to "")
                 val action = UploadPolicy.actionFor(code)
-                if (action == UploadPolicy.Action.KEEP) break
+                if (action == UploadPolicy.Action.KEEP) {
+                    down += service
+                    continue
+                }
                 if (action == UploadPolicy.Action.DONE) {
                     sent++
-                    message = runCatching { JSONObject(body).optString("message") }.getOrNull()?.ifBlank { null } ?: message
+                    message = runCatching { JSONObject(body).optString("message") }.getOrNull()?.ifBlank { null }?.also { replies[meta.name] = it } ?: message
                 } else {
-                    dropped += runCatching { JSONObject(body).optString("detail") }.getOrNull()?.ifBlank { null } ?: "閘道拒收（$code）"
+                    val why = runCatching { JSONObject(body).optString("detail") }.getOrNull()?.ifBlank { null } ?: "閘道拒收（$code）"
+                    dropped += why
+                    replies[meta.name] = why
                 }
                 image.delete()
                 meta.delete()
             }
             // 桌面有「分享成果」小工具時，剛送出的馬上出現在上面
             if (sent > 0) tw.hoonsor.voicehub.widget.OutcomeWidgets.refresh(app, "剛送出分享")
-            Report(sent, dropped, size, message)
+            Report(sent, dropped, size, message, replies)
         }
     }
+
+    /** 語音總機 POST /radar/podcast（40 號 session-bridge 的 contract.json） */
+    private fun postPodcast(meta: JSONObject): Pair<Int, String> {
+        val conn = URL(bridgeUrl().trimEnd('/') + "/radar/podcast").openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.connectTimeout = 8_000
+        conn.readTimeout = 60_000
+        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        try {
+            val body = JSONObject().put("url", meta.optString("url")).put("title", meta.optString("text"))
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            return code to (stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: "")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private companion object { const val KIND_PODCAST = UploadPolicy.PODCAST }
 
     private fun post(image: File, meta: JSONObject): Pair<Int, String> {
         val boundary = "voicehub" + UUID.randomUUID().toString().replace("-", "")

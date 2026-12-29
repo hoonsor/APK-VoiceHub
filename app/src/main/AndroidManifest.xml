@@ -110,6 +110,22 @@
             </intent-filter>
         </activity>
 
+        <!-- 系統分享選單「轉成 Podcast（NotebookLM）」（F52）：選了就直接送出，送完自動關 -->
+        <activity
+            android:name=".share.PodcastShareActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:label="@string/podcast_share_label"
+            android:taskAffinity=""
+            android:theme="@style/Theme.VoiceHub.Overlay">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- 快速設定磚「分享剛複製的網址」（F50）與透明跳板。跳板會讀剪貼簿，一定要 exported=false，不讓其他 APP 觸發 -->
         <service
             android:name=".share.ClipShareTileService"
@@ -185,6 +201,27 @@
         </receiver>
         <activity
             android:name=".widget.OutcomeOpenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- 桌面小工具「新知雷達」（F51）：27 號網站最新新知與 Podcast 進度，資料來自語音總機；RadarOpenActivity 是跳板 -->
+        <receiver
+            android:name=".widget.RadarWidgetProvider"
+            android:enabled="@bool/outcome_widget"
+            android:exported="true"
+            android:label="@string/radar_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/radar_widget_info" />
+        </receiver>
+        <activity
+            android:name=".widget.RadarOpenActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"

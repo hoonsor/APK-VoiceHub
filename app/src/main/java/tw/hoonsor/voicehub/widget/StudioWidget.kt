@@ -115,7 +115,7 @@ object StudioWidgets {
             js.schedule(
                 JobInfo.Builder(job, ComponentName(app, StudioWatchJob::class.java))
                     .setMinimumLatency(wait)
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    // 不要求「有網路」：新版 Android 會把要網路的工作攢起來等，通知會晚到；沒網路時這次檢查失敗，會再排下一次
                     .setPersisted(true)
                     .build(),
             )

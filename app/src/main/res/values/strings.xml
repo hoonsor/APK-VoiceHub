@@ -27,6 +27,17 @@
     <string name="outcome_preview_wait">做出成品・等你</string>
     <string name="outcome_preview_done">影片風格・完成</string>
     <string name="podcast_share_label">轉成 Podcast 來聽</string>
+    <string name="studio_ask">說需求</string>
+    <string name="studio_open">打開工坊</string>
+    <string name="studio_motion_label">動態影片工坊</string>
+    <string name="studio_motion_description">最近的影片與製作進度。按「說需求」用說的做草稿。</string>
+    <string name="studio_preview_sub">1 件製作中</string>
+    <string name="studio_preview_1">圖書館週開場</string>
+    <string name="studio_preview_1_text">10:32 開始，做好會通知你</string>
+    <string name="studio_preview_1_tag">畫草稿中</string>
+    <string name="studio_preview_2">校慶倒數三天</string>
+    <string name="studio_preview_2_text">20 秒・09:15 更新</string>
+    <string name="studio_preview_2_tag">做好了</string>
     <string name="radar_widget_label">新知雷達</string>
     <string name="radar_widget_description">最新一批新知，以及 Podcast 做到哪。點一則打開。</string>
     <string name="radar_small_label">則推薦新知</string>

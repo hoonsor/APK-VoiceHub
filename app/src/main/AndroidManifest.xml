@@ -10,6 +10,8 @@
     <uses-permission android:name="tw.hoonsor.permission.AGENT" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 判斷 Tailscale 有沒有開；排程指定要有網路時也需要（一般權限，不會跳詢問） -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -227,6 +229,41 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- 工坊小工具（F53）：每個工坊一個 receiver，其他共用。新增工坊見 docs/STUDIO_WIDGET.md -->
+        <receiver
+            android:name=".widget.MotionStudioWidgetProvider"
+            android:enabled="@bool/outcome_widget"
+            android:exported="true"
+            android:label="@string/studio_motion_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/studio_motion_widget_info" />
+        </receiver>
+        <service
+            android:name=".widget.StudioWatchJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <activity
+            android:name=".widget.StudioOpenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+        <activity
+            android:name=".studio.StudioAskActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/studio_ask"
+            android:launchMode="singleTop"
+            android:taskAffinity="tw.hoonsor.voicehub.studio"
+            android:theme="@style/Theme.VoiceHub.Overlay"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- 系統「預設數位助理」：長按電源鍵或手勢時由系統呼叫 -->
         <service

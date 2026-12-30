@@ -667,6 +667,21 @@ class SessionBridgeClient(
         }
     }
 
+    /** 跟 [getRaw] 一樣，但是 POST；已送到卻等不到回應時 [Raw.error] 是 [SentNoReply] */
+    suspend fun postRaw(path: String, jsonBody: String, label: String, timeoutMs: Int = TIMEOUT_MS): Raw = withContext(Dispatchers.IO) {
+        val start = System.currentTimeMillis()
+        try {
+            val r = post(baseUrl().trim().trimEnd('/') + path, jsonBody, timeoutMs)
+            onLog?.invoke("$label HTTP ${r.code} ${System.currentTimeMillis() - start}ms")
+            Raw(r.code, r.body)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onLog?.invoke("$label 沒有回應 ${e.javaClass.simpleName} ${System.currentTimeMillis() - start}ms")
+            Raw(0, null, e)
+        }
+    }
+
     /** POST 已經送到電腦 A，等回應時逾時（跟連不上不同：電腦可能已經在處理） */
     class SentNoReply(cause: Throwable) : java.io.IOException("sent, no reply", cause)
 

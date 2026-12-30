@@ -60,6 +60,8 @@ class App : Application() {
         runCatching { tw.hoonsor.voicehub.calendar.DailyBrief.checkMissed(this) }
         // 每日自動備份（開著才排，已排好不重排）
         runCatching { tw.hoonsor.backup.AutoBackup.ensureScheduled(this) }
+        // 工坊有東西在做而排程被清掉時補排（做好才會通知）
+        runCatching { tw.hoonsor.voicehub.widget.StudioWidgets.resume(this) }
         // 英文 APP 名稱依發音比對：中文轉拼音用系統內建的 ICU。
         // 建立轉換器要解析大量規則（模擬器上 8 秒以上），放在主執行緒會讓啟動卡住甚至 ANR，所以延後建立並在背景先暖機
         val translit = lazy { android.icu.text.Transliterator.getInstance("Han-Latin; Latin-ASCII") }

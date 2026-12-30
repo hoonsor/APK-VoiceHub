@@ -59,6 +59,7 @@ app/src/main/java/tw/hoonsor/voicehub/
 │                         OutcomeWidget（F49）：桌面小工具「分享成果」＋跳板 OutcomeOpenActivity（開 101 號成果網頁）；純邏輯在 share/OutcomeWidgetModel（OutcomeWidgetModelTest），
 │                         RadarWidget（F51）：桌面小工具「新知雷達」＋跳板 RadarOpenActivity；外框共用 widget_outcome 版面，純邏輯在 share/RadarWidgetModel。分享入口 share/PodcastShareActivity（F52）送出期間要留著畫面，Android 15 起畫面一關就擋網路
 │                         狀態規則要跟 101 號 `src/tasteinbox/web/outcomes.html` 的 `routeProg` 一致；版面 res/layout/widget_outcome*.xml、色票 colors.xml 的 outcome_*
+│                         StudioWidget（F53）：工坊小工具，每個工坊共用；設定在 studio/Studio.kt、純邏輯 studio/StudioModel（StudioModelTest）、語音小卡 studio/StudioAskActivity；新增工坊照 docs/STUDIO_WIDGET.md
 └─ ui/                    MainActivity（動作／說明書／測試台／健康檢查／設定）、JumpActivity（對話跳轉畫面，需求與分步計畫見 docs/SESSION_JUMP.md）、Screens、ManualScreen、Common、Icons（手繪向量）、theme（唯一色票）
 docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直接打包成 assets/MANUAL.md
 ```

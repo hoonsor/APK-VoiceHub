@@ -30,6 +30,19 @@
         <item name="android:textStyle">bold</item>
     </style>
 
+    <!-- 工坊小工具下面的按鈕 -->
+    <style name="StudioBtn">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
     <!-- 「分享成果」小工具的狀態標籤 -->
     <style name="OutcomeChip">
         <item name="android:layout_width">wrap_content</item>

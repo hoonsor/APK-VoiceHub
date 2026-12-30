@@ -1,7 +1,7 @@
 package tw.hoonsor.voicehub.share
 
 /**
- * 分享 › 學習（重現）：把網址組成利姆路派工收件匣的學習單 text（純邏輯，有 JVM 測試）。
+ * 分享 › 做出一樣的成品（重現）：把網址組成利姆路派工收件匣的學習單 text（純邏輯，有 JVM 測試）。
  * 規格（唯一依據）：D:\01-Project\40-利姆路\raphael-dispatch\docs\reproduce-api.md
  *
  * ```
@@ -39,7 +39,7 @@ object ReproduceRequest {
 
     /** 成功的 Toast；單號拿不到（舊版伺服器）就用伺服器的 message */
     fun sentToast(ticketId: Int, serverMessage: String): String =
-        if (ticketId > 0) "已送出學習單 #$ticketId，電腦 A 約 15 分鐘內開始重現" else serverMessage
+        if (ticketId > 0) "已送出 #$ticketId，電腦 A 約 15 分鐘內開始做" else serverMessage
 
     const val OFFLINE_TOAST = "連不上派工收件匣，先存著，之後自動補送（請開 Tailscale）"
 }

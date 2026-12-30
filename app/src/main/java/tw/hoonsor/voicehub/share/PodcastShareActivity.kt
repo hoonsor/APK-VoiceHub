@@ -26,7 +26,7 @@ import tw.hoonsor.voicehub.ui.theme.VoiceHubTheme
 import tw.hoonsor.voicehub.widget.RadarWidgets
 
 /**
- * 系統分享選單的入口「轉成 Podcast（NotebookLM）」（F52）：選了就直接送出，結果用提示訊息說。
+ * 系統分享選單的入口「轉成 Podcast 來聽」（F52）：選了就直接送出，結果用提示訊息說。
  * 只收 YouTube；電腦 A 排進新知雷達的 NotebookLM 流程，做好後出現在 SoundFlow 的 Podcast。
  * 跟 SoundFlow 自己的分享入口不同：那個是抽影片原音，這個是 NotebookLM 用中文講解內容。
  *

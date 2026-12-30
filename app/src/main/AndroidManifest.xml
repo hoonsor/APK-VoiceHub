@@ -110,7 +110,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 系統分享選單「轉成 Podcast（NotebookLM）」（F52）：選了就直接送出，送完自動關 -->
+        <!-- 系統分享選單「轉成 Podcast 來聽」（F52）：選了就直接送出，送完自動關 -->
         <activity
             android:name=".share.PodcastShareActivity"
             android:exported="true"

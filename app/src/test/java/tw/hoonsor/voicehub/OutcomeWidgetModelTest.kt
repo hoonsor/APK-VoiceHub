@@ -31,7 +31,7 @@ class OutcomeWidgetModelTest {
     @Test fun `有回報的狀態寫成標籤，等你排最前面`() {
         val c = chipsOf(item("a", """["video-style","reproduce","poster"]""",
             """{"video-style":{"state":"done","updated_at":"2026-12-26T10:00:00"},"reproduce":{"state":"waiting","updated_at":"2026-12-27T10:00:00"},"poster":{"state":"working","updated_at":"2026-12-27T10:00:00"}}"""))
-        assertEquals(listOf(Chip("影片重現・等你", Tone.WAIT), Chip("海報・進行中", Tone.WORKING), Chip("影片風格・完成", Tone.DONE)), c)
+        assertEquals(listOf(Chip("做出成品・等你", Tone.WAIT), Chip("海報・進行中", Tone.WORKING), Chip("影片風格・完成", Tone.DONE)), c)
     }
 
     @Test fun `還沒回報的依送出時間分排隊中與還沒回報`() {

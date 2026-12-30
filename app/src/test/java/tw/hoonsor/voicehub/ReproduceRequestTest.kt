@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tw.hoonsor.voicehub.share.ReproduceRequest
 
-/** 分享 › 學習（重現）的學習單 text（規格：raphael-dispatch docs/reproduce-api.md） */
+/** 分享 › 做出一樣的成品（重現）的學習單 text（規格：raphael-dispatch docs/reproduce-api.md） */
 class ReproduceRequestTest {
     private val yt = "https://www.youtube.com/watch?v=XXXX"
 
@@ -53,7 +53,7 @@ class ReproduceRequestTest {
     }
 
     @Test fun toasts() {
-        assertEquals("已送出學習單 #42，電腦 A 約 15 分鐘內開始重現", ReproduceRequest.sentToast(42, "已送出第 42 號派工單。"))
+        assertEquals("已送出 #42，電腦 A 約 15 分鐘內開始做", ReproduceRequest.sentToast(42, "已送出第 42 號派工單。"))
         assertEquals("已送出派工單。", ReproduceRequest.sentToast(-1, "已送出派工單。"))
     }
 }

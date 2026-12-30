@@ -40,7 +40,7 @@ object OutcomeWidgetModel {
     const val MAX_ROWS = 20
 
     private val ROUTES = mapOf(
-        "reproduce" to "影片重現", "tool-lab" to "工具試做", "workflow" to "改善流程", "video-style" to "影片風格",
+        "reproduce" to "做出成品", "tool-lab" to "工具試做", "workflow" to "改善流程", "video-style" to "影片風格",
         "poster" to "海報", "game-art" to "遊戲美術", "soundflow" to "音樂",
     )
 

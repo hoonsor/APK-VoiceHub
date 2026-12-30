@@ -64,6 +64,16 @@
             android:src="@drawable/ic_widget_refresh" />
     </LinearLayout>
 
+    <!-- 來源標籤，只有「新知雷達」用；放不放得下由 RadarWidgetModel.tabBar 算好 -->
+    <LinearLayout
+        android:id="@+id/outcome_tabs"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="13dp"
+        android:visibility="gone" />
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"

@@ -608,6 +608,35 @@ fun SettingsScreen() {
         }
         }
 
+        FoldSection("settings", "studio", "工坊小工具", "選風格、說需求、看作品進度") {
+        Card {
+            val context = LocalContext.current
+            HelpText("把電腦 A 上的工坊網站放到桌面：看最近的作品與製作進度，按「說需求」用說的送出草稿，畫好會通知。")
+            tw.hoonsor.voicehub.studio.Studios.ALL.forEach { st ->
+                var url by remember(st.key) { mutableStateOf(s.studioUrl(st)) }
+                var msg by remember(st.key) { mutableStateOf("" to (null as Boolean?)) }
+                Spacer(Modifier.height(12.dp))
+                Field("${st.name}網址（經 Tailscale）", url, { url = it; s.setStudioUrl(st, it) })
+                Spacer(Modifier.height(8.dp))
+                OutlineButton("測試連線", icon = Glyph.Bolt) {
+                    msg = "測試中…" to null
+                    scope.launch {
+                        val raw = tw.hoonsor.voicehub.widget.StudioWidgets.client(st).getRaw("/api/styles", "STYLES")
+                        val n = tw.hoonsor.voicehub.studio.StudioModel.parseStyles(raw)?.size
+                        msg = if (n != null) "連得到，有 $n 組風格" to true
+                        else (tw.hoonsor.voicehub.studio.StudioModel.whyFailed(raw) ?: "工坊的回應看不懂") to false
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlineButton("把${st.name}加到桌面") {
+                    msg = if (tw.hoonsor.voicehub.widget.StudioWidgets.requestPin(context, st)) "" to null
+                    else "這個桌面不能從這裡加，請長按桌面空白處，從小工具清單找「語音總控」的「${st.name}」。" to false
+                }
+                ResultText(msg.first, msg.second)
+            }
+        }
+        }
+
         FoldSection("settings", "bridge", "語音總機（電腦 A 的 Claude 對話）", host(s.bridgeBaseUrl)) {
         Card {
             var bridgeUrl by remember { mutableStateOf(s.bridgeBaseUrl) }

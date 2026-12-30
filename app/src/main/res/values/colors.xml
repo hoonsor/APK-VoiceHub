@@ -23,5 +23,8 @@
     <color name="outcome_done">#FFF0C766</color>
     <color name="outcome_done_bg">#FF40351A</color>
     <color name="outcome_quiet_bg">#FF26302E</color>
+    <!-- 新知雷達選中的來源標籤 -->
+    <color name="radar_tab_on_bg">#FFE9ECE2</color>
+    <color name="radar_tab_on_ink">#FF121A18</color>
     <color name="outcome_quiet_ink">#FFB5BFBB</color>
 </resources>

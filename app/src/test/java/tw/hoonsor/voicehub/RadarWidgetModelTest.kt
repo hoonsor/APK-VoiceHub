@@ -70,6 +70,58 @@ class RadarWidgetModelTest {
         assertEquals(Snapshot(), RadarWidgetModel.decode("{壞掉"))
     }
 
+    // ---- 來源標籤（v0.56.0） ----
+
+    private val sources = listOf("github" to "GitHub", "skill" to "技能", "youtube" to "YouTube", "community" to "社群")
+    private fun batch(vararg n: Pair<String, Int>, podcasts: String = "[]") = read("""{"ok":true,"podcasts_ok":true,"batch_date":"2026-12-29","batch_count":56,
+        "recommended":12,"podcasts":$podcasts,"sources":[${sources.joinToString(",") { """{"key":"${it.first}","label":"${it.second}"}""" }}],
+        "items":[${n.flatMap { (k, c) -> (1..c).map { """{"id":"$k-$it","title":"t","text":"","source":"${sources.toMap()[k]}","source_key":"$k","url":"https://a.test/"}""" } }.joinToString(",")}]}""")
+    private fun bar(s: Snapshot, filter: String = "", page: Int? = null, avail: Int = 1000) = RadarWidgetModel.tabBar(s, filter, page, avail) { it.length * 10 }
+    private fun texts(b: RadarWidgetModel.TabBar) = b.tabs.map { it.text }
+
+    @Test fun `標籤照電腦給的分類與順序，沒有新知的不顯示`() {
+        val s = batch("community" to 2, "youtube" to 1, "github" to 3)
+        assertEquals(listOf("全部", "GitHub 3", "YouTube 1", "社群 2"), texts(bar(s)))
+        assertEquals("全部", bar(s).tabs.single { it.on }.text)
+        assertEquals("YouTube 1", bar(s, "youtube").tabs.single { it.on }.text)
+        assertEquals(emptyList<String>(), texts(bar(Snapshot())))
+    }
+
+    @Test fun `選了就只剩那一類，Podcast 跟著 YouTube`() {
+        val s = batch("github" to 3, "youtube" to 1, podcasts = pod("done"))
+        assertEquals(5, RadarWidgetModel.visible(s, "").size)
+        assertEquals(setOf("GitHub"), RadarWidgetModel.visible(s, "github").map { it.tag }.toSet())
+        assertEquals(listOf("可以聽了", "YouTube"), RadarWidgetModel.visible(s, "youtube").map { it.tag })
+    }
+
+    @Test fun `選著的類別這批沒有時，標籤留著並說明`() {
+        val s = batch("github" to 1)
+        assertEquals(listOf("全部", "GitHub 1", "YouTube 0"), texts(bar(s, "youtube")))
+        assertTrue(RadarWidgetModel.emptyText(s, "youtube")!!.contains("「YouTube」"))
+        assertNull(RadarWidgetModel.emptyText(s, "github"))
+    }
+
+    @Test fun `放不下先拿掉則數，再不下就用更多輪流換`() {
+        val s = batch("github" to 1, "skill" to 1, "youtube" to 1, "community" to 1)
+        assertEquals(listOf("全部", "GitHub", "技能", "YouTube", "社群"), texts(bar(s, avail = 200)))   // 有則數要 270，沒有則數要 190
+        val p0 = bar(s, avail = 130)
+        assertEquals(listOf("全部", "GitHub", "技能") to 1, texts(p0) to p0.next)
+        val p1 = bar(s, page = 1, avail = 130)
+        assertEquals(listOf("全部", "YouTube", "社群") to 0, texts(p1) to p1.next)
+        assertEquals("YouTube", bar(s, "youtube", avail = 130).tabs.single { it.on }.text)   // 選著的那一頁
+        assertEquals(1, bar(s, avail = 10).next)                                               // 再窄也不會卡住
+    }
+
+    @Test fun `語音總機還是舊版時用收到的來源湊標籤`() = assertEquals(listOf("全部", "GitHub 1"), texts(bar(read(body()))))
+
+    @Test fun `標籤存檔讀回來一樣，舊版存檔也讀得懂`() {
+        val s = batch("github" to 2, podcasts = pod("done"))
+        assertEquals(s, RadarWidgetModel.decode(RadarWidgetModel.encode(s)))
+        val old = """{"date":"2026-12-29","count":5,"rec":1,"at":1,"rows":[{"id":"a","title":"t","text":"","tag":"GitHub","url":"https://a.test/","kind":"ITEM"}]}"""
+        assertEquals(1, RadarWidgetModel.decode(old).rows.size)
+        assertTrue(!RadarWidgetModel.tabsFit(110) && RadarWidgetModel.tabsFit(180) && RadarWidgetModel.tabsFit(0))
+    }
+
     @Test fun `只開 https 網頁`() {
         assertEquals(RadarWidgetModel.SITE, RadarWidgetModel.safeUrl("intent://x"))
         assertEquals(RadarWidgetModel.SITE, RadarWidgetModel.safeUrl(null))

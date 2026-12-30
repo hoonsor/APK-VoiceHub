@@ -259,6 +259,10 @@ class Settings(context: Context) {
         get() = p.getString("inboxBaseUrl", DEFAULT_INBOX_BASE) ?: DEFAULT_INBOX_BASE
         set(v) = p.edit().putString("inboxBaseUrl", v.trim()).apply()
 
+    // ---- 工坊小工具（F53，電腦 A 上選風格、說需求的網站，經 Tailscale） ----
+    fun studioUrl(s: tw.hoonsor.voicehub.studio.Studio): String = p.getString("studioUrl_${s.key}", null)?.ifBlank { null } ?: s.defaultUrl
+    fun setStudioUrl(s: tw.hoonsor.voicehub.studio.Studio, url: String) = p.edit().putString("studioUrl_${s.key}", url.trim()).apply()
+
     // ---- 語音總機（40-利姆路 session-bridge，電腦 A，經 Tailscale，不需金鑰） ----
     var bridgeBaseUrl: String
         get() = p.getString("bridgeBaseUrl", DEFAULT_BRIDGE_BASE) ?: DEFAULT_BRIDGE_BASE

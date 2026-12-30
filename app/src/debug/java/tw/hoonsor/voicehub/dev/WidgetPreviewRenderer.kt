@@ -61,6 +61,8 @@ class WidgetPreviewRenderer : Instrumentation() {
             R.layout.widget_jump_preview to Spec("widget_jump_preview_image", 8),
             R.layout.widget_outcome_preview to Spec("widget_outcome_preview_image", 12),
             R.layout.widget_radar_preview to Spec("widget_radar_preview_image", 12),
+            R.layout.widget_studio_deck_preview to Spec("widget_studio_deck_preview_image", 12),
+            R.layout.widget_studio_motion_preview to Spec("widget_studio_motion_preview_image", 12),
         )
     }
 }

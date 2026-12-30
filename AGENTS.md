@@ -57,8 +57,9 @@ app/src/main/java/tw/hoonsor/voicehub/
 ├─ widget/                桌面小工具「暱稱按鈕」（F48）：JumpWidget（AppWidgetProvider＋清單服務＋更新與快取，純邏輯在 bridge/JumpWidgetModel，JumpWidgetModelTest）、
 │                         JumpOpenActivity（按鈕的跳板：半透明，問到網址交給 ClaudeLink 就關掉，開不了才顯示說明卡）；版面在 res/layout/widget_jump*.xml，色票在 res/values/colors.xml 的 widget_*（RemoteViews 不能用 Compose 的 C，改色要兩邊一起改）
 │                         OutcomeWidget（F49）：桌面小工具「分享成果」＋跳板 OutcomeOpenActivity（開 101 號成果網頁）；純邏輯在 share/OutcomeWidgetModel（OutcomeWidgetModelTest），
-│                         RadarWidget（F51）：桌面小工具「新知雷達」＋跳板 RadarOpenActivity；外框共用 widget_outcome 版面，純邏輯在 share/RadarWidgetModel。分享入口 share/PodcastShareActivity（F52）送出期間要留著畫面，Android 15 起畫面一關就擋網路
+│                         RadarWidget（F51）：桌面小工具「新知雷達」＋跳板 RadarOpenActivity；外框共用 widget_outcome 版面，純邏輯在 share/RadarWidgetModel。來源標籤（F54）：分類由語音總機給、不寫死，選擇存 radar_widget 的 filter_<小工具 id>；RemoteViews 換背景會重設留白，要再 setViewPadding；判斷高度不能用 MIN_HEIGHT（那是橫放的高度）。分享入口 share/PodcastShareActivity（F52）送出期間要留著畫面，Android 15 起畫面一關就擋網路
 │                         狀態規則要跟 101 號 `src/tasteinbox/web/outcomes.html` 的 `routeProg` 一致；版面 res/layout/widget_outcome*.xml、色票 colors.xml 的 outcome_*
+│                         StudioWidget（F53）：工坊小工具，每個工坊共用；設定在 studio/Studio.kt、純邏輯 studio/StudioModel（StudioModelTest）、語音小卡 studio/StudioAskActivity；新增工坊照 docs/STUDIO_WIDGET.md
 └─ ui/                    MainActivity（動作／說明書／測試台／健康檢查／設定）、JumpActivity（對話跳轉畫面，需求與分步計畫見 docs/SESSION_JUMP.md）、Screens、ManualScreen、Common、Icons（手繪向量）、theme（唯一色票）
 docs/manual/MANUAL.md     使用說明書的唯一來源，build.gradle.kts 直接打包成 assets/MANUAL.md
 ```

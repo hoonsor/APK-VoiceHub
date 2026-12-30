@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 動態影片工坊：一顆球沿著路線走到播放鍵；通知小圖示也用這張，所以只能單色 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="@color/outcome_done" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M7,18.5c5,0 1.5,-12 8,-12" />
+    <path android:fillColor="@color/outcome_done" android:pathData="M4.5,16a2.5,2.5 0,1 1,0 5a2.5,2.5 0,1 1,0 -5z" />
+    <path android:fillColor="@color/outcome_done" android:pathData="M15,2.5l7,4l-7,4z" />
+</vector>

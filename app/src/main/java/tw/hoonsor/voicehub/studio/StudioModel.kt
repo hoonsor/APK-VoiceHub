@@ -20,7 +20,7 @@ object StudioModel {
     /** 等著做好要通知的一件 */
     data class Watch(val id: String, val sinceMs: Long)
     data class News(val id: String, val title: String, val text: String, val path: String)
-    data class Style(val id: String, val name: String, val tagline: String)
+    data class Style(val id: String, val name: String, val tagline: String, val group: String = "")
     data class Update(val snapshot: Snapshot, val watches: List<Watch>, val news: List<News>)
 
     const val MAX_ROWS = 12
@@ -104,21 +104,44 @@ object StudioModel {
     fun parseStyles(raw: SessionBridgeClient.Raw): List<Style>? =
         if (whyFailed(raw) != null) null
         else runCatching { JSONArray(raw.body ?: "") }.getOrNull()?.let { a ->
-            objects(a).map { Style(it.str("id"), it.str("name"), it.str("tagline")) }.filter { it.id.isNotEmpty() && it.name.isNotEmpty() }
+            objects(a).map { Style(it.str("id"), it.str("name"), it.str("tagline"), it.str("group")) }.filter { it.id.isNotEmpty() && it.name.isNotEmpty() }
         }
 
     /** 上次選的還在就用它，不在就用第一個 */
     fun pickStyle(styles: List<Style>, last: String?): String? = (styles.find { it.id == last } ?: styles.firstOrNull())?.id
 
-    fun draftBody(style: String, prompt: String, vertical: Boolean): String =
-        JSONObject().put("style", style).put("prompt", prompt.trim().take(MAX_PROMPT)).put("vertical", vertical).toString()
+    /** 小卡上先列幾種風格；總數不超過 [ALL_STYLES] 就全部列出來 */
+    const val QUICK_STYLES = 8
+    private const val ALL_STYLES = 10
+
+    /** 風格太多時只列前幾種（網站把最近用過的排前面）；選中的一定看得到 */
+    fun quickStyles(styles: List<Style>, chosen: String?): List<Style> {
+        if (styles.size <= ALL_STYLES) return styles
+        val head = styles.take(QUICK_STYLES)
+        val picked = styles.find { it.id == chosen }
+        return if (picked == null || picked in head) head else listOf(picked) + head.dropLast(1)
+    }
+
+    /** 全部風格：找名稱、說明、分類，照分類排好（沒有分類的標題是空字串） */
+    fun searchStyles(styles: List<Style>, query: String): Map<String, List<Style>> {
+        val q = query.trim()
+        return styles.filter { q.isEmpty() || it.name.contains(q, true) || it.tagline.contains(q, true) || it.group.contains(q, true) }.groupBy { it.group }
+    }
+
+    /** 記住的比例這個工坊沒有時，用它的第一種 */
+    fun pickRatio(studio: Studio, last: String?): Ratio = studio.ratios.find { it.wire == last } ?: studio.ratios.first()
+
+    /** ratio 只送給有方形的工坊；其他照原本的 vertical */
+    fun draftBody(studio: Studio, style: String, prompt: String, ratio: Ratio): String =
+        JSONObject().put("style", style).put("prompt", prompt.trim().take(MAX_PROMPT)).put("vertical", ratio == Ratio.PORTRAIT)
+            .apply { if (Ratio.SQUARE in studio.ratios) put("ratio", ratio.wire) }.toString()
 
     const val MAX_PROMPT = 4000
 
     /** [id] 有值＝送成功；沒有就把內容留在小卡上，讓倬決定要不要再送 */
     data class Sent(val id: String?, val message: String)
 
-    fun onSent(raw: SessionBridgeClient.Raw): Sent {
+    fun onSent(studio: Studio, raw: SessionBridgeClient.Raw): Sent {
         // 已經送到、只是等不到回應：不能叫倬直接重送，會做兩份
         if (raw.error is SessionBridgeClient.SentNoReply) return Sent(null, "電腦 A 收到了但沒回覆。先打開工坊看有沒有多一份草稿，沒有再送一次。")
         val o = runCatching { JSONObject(raw.body ?: "") }.getOrNull()
@@ -126,7 +149,7 @@ object StudioModel {
         if (why == OFFLINE) return Sent(null, "連不到電腦 A，沒有送出。確認電腦開著、手機的 Tailscale 有連線，再按一次送出。")
         if (why != null) return Sent(null, "沒有送出：" + (o?.str("error").orEmpty().ifEmpty { why }))
         val id = o?.str("project").orEmpty()
-        return if (ID.matches(id)) Sent(id, "送出了。草稿大約兩分鐘，畫好會通知你。") else Sent(null, "工坊的回應看不懂。先打開工坊看有沒有多一份草稿。")
+        return if (ID.matches(id)) Sent(id, "送出了。草稿${studio.draftTime}，畫好會通知你。") else Sent(null, "工坊的回應看不懂。先打開工坊看有沒有多一份草稿。")
     }
 
     /** 語音聽到的接在原本文字後面：講到一半停頓被切開時，再按一次麥克風繼續講 */
@@ -180,7 +203,7 @@ object StudioModel {
 
     fun encodeWatches(w: List<Watch>): String = array(w) { JSONObject().put("id", it.id).put("since", it.sinceMs) }.toString()
     fun decodeWatches(raw: String?): List<Watch> = runCatching { objects(JSONArray(raw ?: "")).map { Watch(it.getString("id"), it.getLong("since")) } }.getOrDefault(emptyList())
-    fun encodeStyles(s: List<Style>): String = array(s) { JSONObject().put("id", it.id).put("name", it.name).put("tagline", it.tagline) }.toString()
+    fun encodeStyles(s: List<Style>): String = array(s) { JSONObject().put("id", it.id).put("name", it.name).put("tagline", it.tagline).put("group", it.group) }.toString()
 
     private val ID = Regex("[A-Za-z0-9_-]{1,64}")
     private fun <T> array(list: List<T>, f: (T) -> JSONObject) = JSONArray().apply { list.forEach { put(f(it)) } }

@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tw.hoonsor.voicehub.bridge.SessionBridgeClient.Raw
 import tw.hoonsor.voicehub.bridge.SessionBridgeClient.SentNoReply
+import tw.hoonsor.voicehub.studio.Ratio
 import tw.hoonsor.voicehub.studio.StudioModel
 import tw.hoonsor.voicehub.studio.StudioModel.Snapshot
 import tw.hoonsor.voicehub.studio.StudioModel.State
@@ -78,14 +79,14 @@ class StudioModelTest {
     }
 
     @Test fun `送出的內容與各種回應`() {
-        val b = JSONObject(StudioModel.draftBody("motion-journey", " 做「圖書館」\n影片 ", true))
+        val b = JSONObject(StudioModel.draftBody(Studios.MOTION, "motion-journey", " 做「圖書館」\n影片 ", Ratio.PORTRAIT))
         assertEquals("做「圖書館」\n影片", b.getString("prompt")); assertTrue(b.getBoolean("vertical")); assertEquals("motion-journey", b.getString("style"))
-        assertEquals("mabc", StudioModel.onSent(Raw(200, """{"id":"j1","project":"mabc"}""")).id)
-        assertEquals("沒有送出：沒有這個風格", StudioModel.onSent(Raw(400, """{"error":"沒有這個風格"}""")).message)
-        assertTrue(StudioModel.onSent(Raw(0, null, java.net.ConnectException())).message.contains("沒有送出"))
+        assertEquals("mabc", StudioModel.onSent(Studios.MOTION, Raw(200, """{"id":"j1","project":"mabc"}""")).id)
+        assertEquals("沒有送出：沒有這個風格", StudioModel.onSent(Studios.MOTION, Raw(400, """{"error":"沒有這個風格"}""")).message)
+        assertTrue(StudioModel.onSent(Studios.MOTION, Raw(0, null, java.net.ConnectException())).message.contains("沒有送出"))
         // 已送到但沒回覆：不能說「沒有送出」，否則會做兩份
-        StudioModel.onSent(Raw(0, null, SentNoReply(java.net.SocketTimeoutException()))).let { assertNull(it.id); assertFalse(it.message.contains("沒有送出")) }
-        assertNull(StudioModel.onSent(Raw(200, "<html>")).id)
+        StudioModel.onSent(Studios.MOTION, Raw(0, null, SentNoReply(java.net.SocketTimeoutException()))).let { assertNull(it.id); assertFalse(it.message.contains("沒有送出")) }
+        assertNull(StudioModel.onSent(Studios.MOTION, Raw(200, "<html>")).id)
     }
 
     @Test fun `風格沿用上次選的，不在了用第一個`() {
@@ -110,6 +111,33 @@ class StudioModelTest {
         val s = get(draft("a"), done("b")).snapshot
         assertEquals(s, StudioModel.decode(StudioModel.encode(s))); assertEquals(Snapshot(), StudioModel.decode("壞的"))
         val w = listOf(Watch("a", 5)); assertEquals(w, StudioModel.decodeWatches(StudioModel.encodeWatches(w))); assertTrue(StudioModel.decodeWatches(null).isEmpty())
+    }
+
+    // ---- 簡報工坊（v0.57.0）：風格很多、只有橫式 ----
+
+    private fun many(n: Int) = (1..n).map { StudioModel.Style("s$it", "風格$it", if (it == 12) "手繪感" else "", if (it % 2 == 0) "雙" else "單") }
+
+    @Test fun `風格多時先列 8 個，選中的一定在裡面`() {
+        assertEquals(10, StudioModel.quickStyles(many(10), null).size)
+        assertEquals((1..8).map { "s$it" }, StudioModel.quickStyles(many(17), "s3").map { it.id })
+        assertEquals(listOf("s12") + (1..7).map { "s$it" }, StudioModel.quickStyles(many(17), "s12").map { it.id })
+    }
+
+    @Test fun `全部風格可以找名稱、說明與分類`() {
+        assertEquals(setOf("單", "雙"), StudioModel.searchStyles(many(17), " ").keys)
+        assertEquals(listOf("s12"), StudioModel.searchStyles(many(17), "手繪").values.flatten().map { it.id })
+        assertEquals(8, StudioModel.searchStyles(many(17), "雙").values.flatten().size)
+        assertTrue(StudioModel.searchStyles(many(17), "沒有這種").isEmpty())
+        assertEquals(many(12), StudioModel.parseStyles(Raw(200, StudioModel.encodeStyles(many(12)))))
+    }
+
+    @Test fun `比例照工坊有的給，只有方形工坊才送 ratio`() {
+        assertEquals(Ratio.LANDSCAPE, StudioModel.pickRatio(Studios.DECK, "portrait"))
+        assertEquals(Ratio.PORTRAIT, StudioModel.pickRatio(Studios.MOTION, "portrait"))
+        assertFalse(JSONObject(StudioModel.draftBody(Studios.DECK, "none", "x", Ratio.LANDSCAPE)).let { it.has("ratio") || it.getBoolean("vertical") })
+        val image = Studios.MOTION.copy(ratios = Ratio.entries)
+        JSONObject(StudioModel.draftBody(image, "a", "x", Ratio.SQUARE)).let { assertEquals("square", it.getString("ratio")); assertFalse(it.getBoolean("vertical")) }
+        assertTrue(StudioModel.onSent(Studios.DECK, Raw(200, """{"project":"p1"}""")).message.contains("大約一分鐘"))
     }
 
     @Test fun `每個工坊的識別不重複`() = assertEquals(Studios.ALL.size, Studios.ALL.map { it.key }.toSet().size)

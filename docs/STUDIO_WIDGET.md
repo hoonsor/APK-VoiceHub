@@ -1,7 +1,7 @@
 # 工坊小工具（F53）：設定與網站要提供的 API
 
 「工坊」是電腦 A 上選風格、說需求、看成品的網站。每個工坊在手機上有一個桌面小工具，全部共用同一份程式，差別只在設定。
-目前有：動態影片工坊（69 號，8792）。預計：產圖風格選擇網站（16 號，上線後再加）。
+目前有：動態影片工坊（69 號，8792）、簡報工坊（73 號，8796）。預計：產圖風格選擇網站（16 號，上線後再加）。
 
 ## 手機端做什麼
 
@@ -25,10 +25,10 @@
 - 頁面：`/`、`/#mine`（作品清單，失敗原因看這裡）、草稿頁與成品頁（預設 `/draft.html?p=`、`/edit.html?p=`，可在設定改）
 - 只給 Tailscale 內的裝置用，手機端不帶金鑰
 
-## 三種比例與大量風格（2026-12-31 定案，手機端等加第二個工坊時一起做，現在還沒有）
+## 三種比例與大量風格（2026-12-31 定案，v0.57.0 起手機端已支援）
 
-- 比例：`POST /api/drafts` 會多一個選填欄位 `ratio`：`"square"`、`"portrait"`、`"landscape"`。網站先看 `ratio`，沒有才看 `vertical`。手機兩個都會送（方形時 `vertical` 是 `false`）。只支援兩種的工坊（69 號）不受影響，手機也不會送 `ratio`。
-- 風格：目前小卡會把收到的風格全部列成按鈕，10 個以內合適，上百個會把輸入框擠到很下面。之後改成先列前 8 個，另有「全部風格」可以搜尋名稱與說明。
+- 比例：`POST /api/drafts` 會多一個選填欄位 `ratio`：`"square"`、`"portrait"`、`"landscape"`。網站先看 `ratio`，沒有才看 `vertical`。有方形的工坊，手機兩個都會送（方形時 `vertical` 是 `false`）。可選哪幾種在 `Studio.ratios` 設定，只有一種時小卡不顯示比例。只支援兩種的工坊（69 號）不受影響，手機也不會送 `ratio`。
+- 風格：10 種以內全部列出；超過就先列前 8 種，另有「全部 N 種…」可以依分類看，或搜尋名稱、說明、分類。
   - `GET /api/styles` 一次給全部，**最近用過的排前面**，手機不會用 `limit`。
   - 名稱 8 個字內；`tagline` 一句話，搜尋也會找它。可選填 `group`（分類名稱），有給才分組。
 - 不套風格：`id` 是空字串的風格手機會略過。要讓手機選得到，請給一筆有代號的，例如 `{"id":"none","name":"不套風格"}`。
@@ -36,7 +36,7 @@
 
 ## 新增一個工坊
 
-1. `studio/Studio.kt`：`Studios` 加一筆（key、名稱、網址、東西叫什麼、圖示、例句、頁面），加進 `ALL` 的**最後面**
+1. `studio/Studio.kt`：`Studios` 加一筆（key、名稱、網址、東西叫什麼、圖示、例句、頁面、比例、草稿大約多久），加進 `ALL` 的**最後面**
 2. `widget/StudioWidget.kt`：加一行 `class XxxStudioWidgetProvider : StudioWidgetProvider({ Studios.XXX })`
 3. 資源：圖示 `ic_studio_xxx.xml`（單色，通知也用它）、字串、`xml/studio_xxx_widget_info.xml`、`layout/widget_studio_xxx_preview.xml`（複製 motion 的改）
 4. Manifest：複製 `MotionStudioWidgetProvider` 那一段 receiver

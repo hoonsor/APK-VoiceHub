@@ -245,6 +245,7 @@ abstract class StudioWidgetProvider(private val studio: () -> Studio) : AppWidge
     override fun onDisabled(context: Context) = HLog.i(StudioWidgets.TAG, "${studio().key} 桌面上已經沒有了")
 }
 
+class DeckStudioWidgetProvider : StudioWidgetProvider({ Studios.DECK })
 class MotionStudioWidgetProvider : StudioWidgetProvider({ Studios.MOTION })
 
 /** 有東西在做時，隔一段時間看一次，做好就通知 */

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 簡報工坊：立架上的投影片；通知小圖示也用這張，所以只能單色 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="@color/outcome_done" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M4,4.5h16v11h-16z M12,15.5v2.5 M8.5,21l3.5,-3l3.5,3" />
+    <path android:strokeColor="@color/outcome_done" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M8,8.5h8 M8,11.5h5" />
+</vector>

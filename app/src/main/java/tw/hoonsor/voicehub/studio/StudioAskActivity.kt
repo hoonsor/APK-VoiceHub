@@ -73,7 +73,10 @@ class StudioAskActivity : ComponentActivity() {
     private var text by mutableStateOf("")
     private var styles by mutableStateOf(emptyList<StudioModel.Style>())
     private var style by mutableStateOf<String?>(null)
-    private var vertical by mutableStateOf(false)
+    private var ratio by mutableStateOf(Ratio.LANDSCAPE)
+    /** 正在看全部風格（風格很多的工坊才有） */
+    private var browsing by mutableStateOf(false)
+    private var query by mutableStateOf("")
     private var voice by mutableStateOf(Voice.IDLE)
     private var level by mutableFloatStateOf(0f)
     private var partial by mutableStateOf("")
@@ -92,7 +95,7 @@ class StudioAskActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         studio = Studios.of(intent.getStringExtra(StudioWidgets.EXTRA_KEY)) ?: return finish()
         text = prefs.getString("ask_text", "").orEmpty()
-        vertical = prefs.getBoolean("ask_vertical", false)
+        ratio = StudioModel.pickRatio(studio, prefs.getString("ask_ratio", null))
         show(StudioModel.parseStyles(SessionBridgeClient.Raw(200, prefs.getString("styles", "[]"))).orEmpty())
         setContent { VoiceHubTheme { Sheet() } }
         loadStyles()
@@ -102,7 +105,7 @@ class StudioAskActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (listening != null) stopListening() // 畫面不在就不收音
-        prefs.edit().putString("ask_text", text).putBoolean("ask_vertical", vertical).putString("ask_style", style).apply()
+        prefs.edit().putString("ask_text", text).putString("ask_ratio", ratio.wire).putString("ask_style", style).apply()
     }
 
     private fun show(list: List<StudioModel.Style>) {
@@ -179,11 +182,11 @@ class StudioAskActivity : ComponentActivity() {
         sending = true
         offline = ""
         say("正在送去電腦 A…", false)
-        val body = StudioModel.draftBody(chosen, text, vertical)
+        val body = StudioModel.draftBody(studio, chosen, text, ratio)
         val app = applicationContext
         // 用 appScope：送到一半關掉小卡，也要知道有沒有送成功、開始盯進度
         Graph.appScope.launch {
-            val sent = StudioModel.onSent(StudioWidgets.client(studio).postRaw("/api/drafts", body, "DRAFT"))
+            val sent = StudioModel.onSent(studio, StudioWidgets.client(studio).postRaw("/api/drafts", body, "DRAFT"))
             HLog.i(StudioWidgets.TAG, "${studio.key} 送草稿：${if (sent.id != null) "成功" else "沒成功"}")
             sending = false
             if (sent.id == null) {
@@ -213,7 +216,7 @@ class StudioAskActivity : ComponentActivity() {
                     if (styles.isNotEmpty()) {
                         Text("風格", color = C.textSoft, style = MaterialTheme.typography.labelLarge)
                         Spacer(Modifier.height(6.dp))
-                        ChipFlow(styles.map { it.id to it.name }, style.orEmpty()) { style = it }
+                        StylePicker()
                         styles.find { it.id == style }?.tagline?.takeIf { it.isNotEmpty() }?.let {
                             Text(it, color = C.muted, style = MaterialTheme.typography.bodyMedium, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
                         }
@@ -235,7 +238,7 @@ class StudioAskActivity : ComponentActivity() {
                     }
                     if (partial.isNotEmpty()) Text(partial, color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
                     Spacer(Modifier.height(12.dp))
-                    ChipFlow(listOf("h" to "橫式", "v" to "直式"), if (vertical) "v" else "h") { vertical = it == "v" }
+                    if (studio.ratios.size > 1) ChipFlow(studio.ratios.map { it.wire to it.label }, ratio.wire) { ratio = StudioModel.pickRatio(studio, it) }
                     ResultText(offline, false)
                     ResultText(message, if (bad) false else null)
                     Text("會交給電腦上的 Claude 畫草稿，不要說個資或公務內容。", color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
@@ -249,7 +252,30 @@ class StudioAskActivity : ComponentActivity() {
         }
     }
 
+    @Composable
+    private fun StylePicker() {
+        val quick = StudioModel.quickStyles(styles, style)
+        if (!browsing) {
+            val more = if (quick.size < styles.size) listOf(MORE to "全部 ${styles.size} 種…") else emptyList()
+            ChipFlow(quick.map { it.id to it.name } + more, style.orEmpty()) { if (it == MORE) { query = ""; browsing = true } else style = it }
+            return
+        }
+        Field("找風格", query, { query = it.take(20) }, placeholder = "名稱、特色或分類")
+        val found = StudioModel.searchStyles(styles, query)
+        if (found.isEmpty()) Text("找不到「$query」", color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+        found.forEach { (group, list) ->
+            Spacer(Modifier.height(10.dp))
+            if (group.isNotEmpty()) Text(group, color = C.muted, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(bottom = 4.dp))
+            ChipFlow(list.map { it.id to it.name }, style.orEmpty()) { style = it; browsing = false }
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlineButton("收起") { browsing = false }
+    }
+
     companion object {
+        /** 跟風格代號不會重複：代號不含空白 */
+        private const val MORE = "more styles"
+
         fun intent(ctx: Context, s: Studio): Intent =
             Intent(ctx, StudioAskActivity::class.java).putExtra(StudioWidgets.EXTRA_KEY, s.key).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }

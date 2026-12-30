@@ -14,7 +14,7 @@
     <string name="widget_preview_6">簡報</string>
     <string name="widget_open_label">開啟對話</string>
     <string name="tile_label">語音總控</string>
-    <string name="share_label">分享給專案學習</string>
+    <string name="share_label">送 AI 學習</string>
     <string name="clip_tile_label">分享剛複製的網址</string>
     <string name="a11y_label">語音總控音量鍵</string>
     <string name="a11y_description">讓音量鍵「加、減、加」在背景也能馬上叫出語音總控。只接收音量鍵，不讀取畫面內容，按鍵照常調整音量。</string>
@@ -24,9 +24,9 @@
     <string name="outcome_preview_count">等你 2</string>
     <string name="outcome_preview_1">手機拍照的構圖技巧</string>
     <string name="outcome_preview_2">紙雕風格動畫教學</string>
-    <string name="outcome_preview_wait">影片重現・等你</string>
+    <string name="outcome_preview_wait">做出成品・等你</string>
     <string name="outcome_preview_done">影片風格・完成</string>
-    <string name="podcast_share_label">轉成 Podcast（NotebookLM）</string>
+    <string name="podcast_share_label">轉成 Podcast 來聽</string>
     <string name="radar_widget_label">新知雷達</string>
     <string name="radar_widget_description">最新一批新知，以及 Podcast 做到哪。點一則打開。</string>
     <string name="radar_small_label">則推薦新知</string>

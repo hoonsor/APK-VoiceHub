@@ -49,7 +49,7 @@ import tw.hoonsor.log.HLog
 import tw.hoonsor.voicehub.Graph
 import tw.hoonsor.voicehub.dispatch.DispatchOutcome
 import tw.hoonsor.voicehub.ui.Card
-import tw.hoonsor.voicehub.ui.ChipRow
+import tw.hoonsor.voicehub.ui.ChipFlow
 import tw.hoonsor.voicehub.ui.Field
 import tw.hoonsor.voicehub.ui.OutlineButton
 import tw.hoonsor.voicehub.ui.ToggleRow
@@ -57,10 +57,10 @@ import tw.hoonsor.voicehub.ui.theme.C
 import tw.hoonsor.voicehub.ui.theme.VoiceHubTheme
 
 /**
- * 系統分享選單的入口「分享給專案學習」：相簿、截圖、YouTube 等分享圖片或連結到這裡，
- * 選要給哪個專案學（交給 AI 判斷、海報 65 號、影片 69 號、遊戲美術 98 號），傳到電腦 A。
+ * 系統分享選單的入口「送 AI 學習」：相簿、截圖、YouTube 等分享圖片或連結到這裡，
+ * 選要給哪個專案學（AI 自動決定、海報 65 號、影片 69 號、遊戲美術 98 號），傳到電腦 A。
  * 「不含個資、公務內容」預設不勾：沒勾的只存在 A 電腦，要倬放行後才會交給 Claude。
- * 連結另有「學習（重現）」：組成【重現】學習單走語音派工（POST /api/voice），電腦 A 開重現對話（ReproduceRequest）。
+ * 連結另有「做出一樣的成品」（重現）：組成【重現】學習單走語音派工（POST /api/voice），電腦 A 開重現對話（ReproduceRequest）。
  */
 class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -102,13 +102,13 @@ class ShareActivity : ComponentActivity() {
                 failed > 0 -> "有 $failed 筆讀取失敗"
                 rep.dropped.isNotEmpty() -> "被拒收：" + rep.dropped.first()
                 rep.remaining > 0 -> "連不上$where，先存著 ${rep.remaining} 筆，之後自動補送（請開 Tailscale）"
-                else -> rep.message ?: if (target == ShareTarget.AUTO) "已送出，AI 會自己判斷" else "已傳給${target.label}"
+                else -> rep.message ?: if (target == ShareTarget.AUTO) "已送出，AI 看完會自己決定怎麼學" else "已送出：${target.label}"
             }
             Toast.makeText(app, msg, Toast.LENGTH_LONG).show()
         }
     }
 
-    /** 學習（重現）：重用語音派工的送出＋離線暫存＋自動補送（DispatchService），不另寫 HTTP */
+    /** 做出一樣的成品（重現）：重用語音派工的送出＋離線暫存＋自動補送（DispatchService），不另寫 HTTP */
     private fun sendReproduce(link: String, note: String, subscribe: Boolean) {
         val app = applicationContext
         Graph.settings.lastShareTarget = ShareTarget.REPRODUCE.key
@@ -120,7 +120,7 @@ class ShareActivity : ComponentActivity() {
             val msg = when (outcome) {
                 is DispatchOutcome.Sent -> ReproduceRequest.sentToast(outcome.ticketId, outcome.message)
                 is DispatchOutcome.Offline -> ReproduceRequest.OFFLINE_TOAST
-                is DispatchOutcome.Rejected -> "學習單被拒收：" + outcome.error
+                is DispatchOutcome.Rejected -> "沒有送出，被拒收：" + outcome.error
             }
             HLog.i(TAG, "學習單：" + outcome.javaClass.simpleName)
             Toast.makeText(app, msg, Toast.LENGTH_LONG).show()
@@ -165,7 +165,7 @@ private fun ShareSheet(
     Box(Modifier.fillMaxSize().background(C.bg.copy(alpha = .6f)).clickable(onClick = onCancel), contentAlignment = Alignment.BottomCenter) {
         Column(Modifier.clickable(remember { MutableInteractionSource() }, null) {}.navigationBarsPadding().imePadding().padding(12.dp)) {
             Card {
-                Text("分享給專案學習", color = C.text, style = MaterialTheme.typography.titleMedium)
+                Text("送 AI 學習", color = C.text, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 if (link != null) {
                     if (title.isNotBlank()) Text(title, color = C.text, style = MaterialTheme.typography.bodyLarge)
@@ -177,21 +177,21 @@ private fun ShareSheet(
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Text("給哪個專案學？", color = C.textSoft, style = MaterialTheme.typography.labelLarge)
+                Text("要 AI 怎麼學？", color = C.textSoft, style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.height(6.dp))
-                ChipRow(choices.map { it.key to it.label }, target.key) { k -> ShareTarget.of(k)?.let { target = it } }
+                ChipFlow(choices.map { it.key to it.label }, target.key) { k -> ShareTarget.of(k)?.let { target = it } }
                 Spacer(Modifier.height(10.dp))
                 if (target == ShareTarget.REPRODUCE) {
                     // 公開網址，不需要「不含個資」勾選；訂閱只對 YouTube 有意義，其他網址隱藏且視為否
                     if (link != null && ReproduceRequest.canSubscribe(link)) {
-                        ToggleRow("同時把這個頻道加進新知雷達訂閱", "之後這個頻道的新影片會變成新知卡片（不會自動重現）。", subscribe) { subscribe = it }
+                        ToggleRow("同時把這個頻道加進新知雷達訂閱", "之後這個頻道的新影片會變成新知卡片（不會自動做出成品）。", subscribe) { subscribe = it }
                         Spacer(Modifier.height(6.dp))
                     }
                     Field("補充說明（可不填）", note, { note = it.take(500) }, placeholder = hint(target))
-                    Text("電腦 A 會開一個重現對話（等同 #重現 網址），補充會接在指令後面。", color = C.muted, style = MaterialTheme.typography.bodyMedium)
+                    Text("AI 會照著教學，做出一樣的東西（遊戲、動畫、網頁、影片…），再和原作並排給你看。文章、貼文也可以。", color = C.muted, style = MaterialTheme.typography.bodyMedium)
                 } else {
                     if (target == ShareTarget.AUTO) {
-                        Text("AI 會先讀內容，再決定給哪個專案。補充會當成你的指示。", color = C.muted, style = MaterialTheme.typography.bodyMedium)
+                        Text("AI 會先看完內容與留言，再決定要做出成品、試裝工具，還是學風格。補充會當成你的指示。", color = C.muted, style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(6.dp))
                     }
                     Field(if (target == ShareTarget.AUTO) "補充說明（可不填）" else "喜歡它哪裡？（可不填）", note, { note = it.take(500) }, placeholder = hint(target))
@@ -201,7 +201,7 @@ private fun ShareSheet(
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlineButton("取消", onClick = onCancel)
-                    OutlineButton(if (sending) "傳送中…" else if (target.viaDispatch) "送出學習單" else if (target == ShareTarget.AUTO) "送出" else "傳給${target.label}", primary = true) {
+                    OutlineButton(if (sending) "傳送中…" else "送出", primary = true) {
                         if (!sending) {
                             sending = true
                             onSend(target, note.trim(), safe, subscribe)

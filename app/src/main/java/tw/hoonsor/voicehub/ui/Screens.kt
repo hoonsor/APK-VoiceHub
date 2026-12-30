@@ -21,6 +21,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -235,21 +236,32 @@ private fun skeleton(c: AgentCatalog, action: String): String {
 @Composable
 internal fun ChipRow(items: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.forEach { (key, label) ->
-            val on = key == selected
-            Text(
-                label,
-                color = if (on) C.onAccent else C.textSoft,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (on) C.accent else C.surfaceHi)
-                    .border(1.dp, if (on) C.accent else C.borderHi, RoundedCornerShape(18.dp))
-                    .clickable { onSelect(key) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
-        }
+        items.forEach { (key, label) -> ChoiceChip(label, key == selected) { onSelect(key) } }
     }
+}
+
+/** 跟 [ChipRow] 一樣，但放不下時換行，每個選項都看得到（分享畫面用） */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun ChipFlow(items: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEach { (key, label) -> ChoiceChip(label, key == selected) { onSelect(key) } }
+    }
+}
+
+@Composable
+private fun ChoiceChip(label: String, on: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        color = if (on) C.onAccent else C.textSoft,
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (on) C.accent else C.surfaceHi)
+            .border(1.dp, if (on) C.accent else C.borderHi, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
 }
 
 // ===================== 健康檢查 =====================
@@ -326,10 +338,10 @@ fun HealthScreen() {
         var shareMsg by remember { mutableStateOf("") }
         val sharePending = remember(tick) { Graph.references.size }
         HealthItem(
-            "分享給專案學習",
+            "送 AI 學習",
             shareMsg.ifBlank { "需要手機的 Tailscale 開著、A 電腦開機" } + if (sharePending > 0) "\n待補送：$sharePending 筆" else "",
             if (sharePending > 0) false else null,
-            help = "在相簿、截圖或 YouTube 按分享 › 分享給專案學習，預設交給 AI 判斷，也可以自己選海報、影片或遊戲美術。",
+            help = "在相簿、截圖或 YouTube 按分享 › 送 AI 學習，預設由 AI 自動決定，也可以自己選要學什麼。",
         ) {
             if (sharePending > 0) OutlineButton("立即補送", icon = Glyph.Refresh) {
                 scope.launch {
@@ -554,7 +566,7 @@ fun SettingsScreen() {
         }
         }
 
-        FoldSection("settings", "share", "分享給專案學習", "海報工坊、喜好收件匣的網址") {
+        FoldSection("settings", "share", "送 AI 學習", "海報工坊、喜好收件匣的網址") {
         Card {
             var workshop by remember { mutableStateOf(s.workshopBaseUrl) }
             Field("海報工坊閘道網址（65 號，海報的圖片）", workshop, { workshop = it; s.workshopBaseUrl = it.ifBlank { Settings.DEFAULT_WORKSHOP_BASE } })

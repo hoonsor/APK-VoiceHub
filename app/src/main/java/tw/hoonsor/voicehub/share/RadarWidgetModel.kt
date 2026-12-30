@@ -16,8 +16,17 @@ import java.time.temporal.ChronoUnit
 object RadarWidgetModel {
     enum class Kind { ITEM, PODCAST, PODCAST_DONE, PODCAST_FAILED }
 
-    /** [tag] 標題右邊的小字（來源或 Podcast 狀態）；[url] 點了要開的網頁 */
-    data class Row(val id: String, val title: String, val text: String, val tag: String, val url: String, val kind: Kind)
+    /** [tag] 標題右邊的小字（來源或 Podcast 狀態）；[url] 點了要開的網頁；[source] 來源分類代號，對應 [Source.key] */
+    data class Row(val id: String, val title: String, val text: String, val tag: String, val url: String, val kind: Kind, val source: String = "")
+
+    /** 來源分類。有哪些、怎麼排由電腦端給（27 號網站的定義），手機不寫死 */
+    data class Source(val key: String, val label: String)
+
+    /** 標籤列的一格；[key] 空字串＝全部 */
+    data class Tab(val key: String, val text: String, val on: Boolean)
+
+    /** [next] 按「更多」要換到第幾頁；null＝放得下，不用「更多」 */
+    data class TabBar(val tabs: List<Tab>, val next: Int? = null)
 
     /** [batchDate] 最新一批新知是哪天；[batchCount] 那批共幾則、[recommended] 其中推薦分數 4 以上且還沒看的 */
     data class Snapshot(
@@ -27,7 +36,13 @@ object RadarWidgetModel {
         val recommended: Int = 0,
         val fetchedAtMs: Long = 0,
         val failure: String? = null,
+        val sources: List<Source> = emptyList(),
     )
+
+    /** Podcast 都是從 YouTube 影片做的，所以跟著 YouTube 那一類 */
+    private const val PODCAST_SOURCE = "youtube"
+    const val ALL = "全部"
+    const val MORE = "更多"
 
     const val SITE = "https://knowledge-radar-nine.vercel.app"
 
@@ -50,8 +65,12 @@ object RadarWidgetModel {
         val fresh = objects(o.optJSONArray("podcasts")).map(::podcast)
         // 電腦讀不到 Podcast 狀態、又沒有上次的可以給時，留著手機上原本的，不要讓它們憑空消失
         val pods = if (fresh.isEmpty() && !o.optBoolean("podcasts_ok", true)) old.rows.filter { it.kind != Kind.ITEM } else fresh
-        val news = objects(items).map { Row(it.str("id"), it.str("title"), it.str("text"), it.str("source"), it.str("url"), Kind.ITEM) }
-        return Snapshot(pods + news.filter { it.id.isNotEmpty() }, o.str("batch_date"), o.optInt("batch_count"), o.optInt("recommended"), nowMs)
+        val news = objects(items).map { Row(it.str("id"), it.str("title"), it.str("text"), it.str("source"), it.str("url"), Kind.ITEM, it.str("source_key").ifEmpty { it.str("source") }) }
+            .filter { it.id.isNotEmpty() }
+        // 語音總機 v0.10.0 以前沒有 sources：先照收到的內容湊
+        val sources = objects(o.optJSONArray("sources")).map { Source(it.str("key"), it.str("label")) }.filter { it.key.isNotEmpty() && it.label.isNotEmpty() }
+            .ifEmpty { news.filter { it.source.isNotEmpty() }.map { Source(it.source, it.tag) }.distinct() }
+        return Snapshot(pods + news, o.str("batch_date"), o.optInt("batch_count"), o.optInt("recommended"), nowMs, sources = sources)
     }
 
     private fun podcast(o: JSONObject): Row {
@@ -63,7 +82,7 @@ object RadarWidgetModel {
             "processing" -> Triple("Podcast 製作中", note.ifEmpty { "做好會出現在 SoundFlow" }, if (note.isEmpty()) Kind.PODCAST else Kind.PODCAST_FAILED)
             else -> Triple("Podcast 排隊中", note.ifEmpty { "做好會出現在 SoundFlow" }, if (note.isEmpty()) Kind.PODCAST else Kind.PODCAST_FAILED)
         }
-        return Row("pod:" + o.str("id"), o.str("title"), text, tag, o.str("url"), kind)
+        return Row("pod:" + o.str("id"), o.str("title"), text, tag, o.str("url"), kind, PODCAST_SOURCE)
     }
 
     private fun objects(a: JSONArray?): List<JSONObject> = if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it) }
@@ -96,6 +115,47 @@ object RadarWidgetModel {
         }
     }
 
+    // ---- 來源標籤 ----
+
+    /** 選了某一類就只留那一類；空字串＝全部 */
+    fun visible(s: Snapshot, filter: String): List<Row> = if (filter.isEmpty()) s.rows else s.rows.filter { it.source == filter }
+
+    /**
+     * 標籤列：沒有新知的類別不顯示，但正選著的那個一定留著（不然看不出現在在篩什麼）。
+     * 寬度不夠時先拿掉則數，再不夠就分頁，用「更多」輪流換；每一頁都有「全部」。
+     * [page] null＝顯示選中那一類所在的頁；[width] 量一格的寬度（含左右留白），由畫面端提供
+     */
+    fun tabBar(s: Snapshot, filter: String, page: Int?, avail: Int, width: (String) -> Int): TabBar {
+        val counts = s.rows.filter { it.kind == Kind.ITEM }.groupingBy { it.source }.eachCount()
+        val shown = s.sources.filter { it.key == filter || (counts[it.key] ?: 0) > 0 || s.rows.any { r -> r.source == it.key } }
+        if (shown.isEmpty()) return TabBar(emptyList())
+        val all = Tab("", ALL, shown.none { it.key == filter })
+        fun tab(it: Source, count: Boolean) = Tab(it.key, if (count) "${it.label} ${counts[it.key] ?: 0}" else it.label, it.key == filter)
+        for (count in listOf(true, false)) {
+            val tabs = listOf(all) + shown.map { tab(it, count) }
+            if (tabs.sumOf { width(it.text) } <= avail) return TabBar(tabs)
+        }
+        val room = avail - width(ALL) - width(MORE)
+        val pages = mutableListOf(mutableListOf<Tab>())
+        var used = 0
+        for (t in shown.map { tab(it, false) }) {
+            val w = width(t.text)
+            if (used + w > room && pages.last().isNotEmpty()) { pages.add(mutableListOf()); used = 0 }
+            pages.last().add(t)
+            used += w
+        }
+        val at = page?.let { it % pages.size } ?: pages.indexOfFirst { p -> p.any { it.on } }.coerceAtLeast(0)
+        return TabBar(listOf(all) + pages[at], if (pages.size > 1) (at + 1) % pages.size else null)
+    }
+
+    /** 矮到只剩一列時不放標籤列，也就不篩選 */
+    fun tabsFit(heightDp: Int): Boolean = heightDp <= 0 || heightDp >= 150
+
+    fun emptyText(s: Snapshot, filter: String): String? {
+        if (s.rows.isEmpty() || visible(s, filter).isNotEmpty()) return emptyText(s)
+        return "這一批沒有還沒看的「${s.sources.firstOrNull { it.key == filter }?.label ?: filter}」\n按「$ALL」看其他來源"
+    }
+
     fun emptyText(s: Snapshot): String? = when {
         s.rows.isNotEmpty() -> null
         s.fetchedAtMs <= 0 && s.failure == "語音總機要更新" -> "電腦 A 的語音總機還是舊版\n重新啟動語音總機後，再按重新整理"
@@ -114,16 +174,18 @@ object RadarWidgetModel {
         .apply { if (s.failure != null) put("failure", s.failure) }
         .put("rows", JSONArray().apply {
             s.rows.forEach {
-                put(JSONObject().put("id", it.id).put("title", it.title).put("text", it.text).put("tag", it.tag).put("url", it.url).put("kind", it.kind.name))
+                put(JSONObject().put("id", it.id).put("title", it.title).put("text", it.text).put("tag", it.tag).put("url", it.url).put("kind", it.kind.name).put("src", it.source))
             }
-        }).toString()
+        })
+        .put("sources", JSONArray().apply { s.sources.forEach { put(JSONObject().put("key", it.key).put("label", it.label)) } }).toString()
 
     /** 看不懂就當成沒存過 */
     fun decode(raw: String?): Snapshot = runCatching {
         val o = JSONObject(raw ?: "")
         Snapshot(
-            objects(o.getJSONArray("rows")).map { Row(it.getString("id"), it.getString("title"), it.getString("text"), it.getString("tag"), it.getString("url"), Kind.valueOf(it.getString("kind"))) },
+            objects(o.getJSONArray("rows")).map { Row(it.getString("id"), it.getString("title"), it.getString("text"), it.getString("tag"), it.getString("url"), Kind.valueOf(it.getString("kind")), it.str("src")) },
             o.getString("date"), o.getInt("count"), o.getInt("rec"), o.getLong("at"), o.str("failure").ifEmpty { null },
+            objects(o.optJSONArray("sources")).map { Source(it.getString("key"), it.getString("label")) },
         )
     }.getOrDefault(Snapshot())
 }

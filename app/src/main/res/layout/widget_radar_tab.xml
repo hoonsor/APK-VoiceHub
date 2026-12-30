@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 新知雷達的一格來源標籤：可點範圍 38dp 高，看得到的膠囊在裡面（留白由背景的 inset 做） -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/radar_tab"
+    android:layout_width="wrap_content"
+    android:layout_height="match_parent"
+    android:background="@drawable/radar_tab_off"
+    android:gravity="center"
+    android:maxLines="1"
+    android:paddingHorizontal="10dp"
+    android:paddingVertical="0dp"
+    android:textColor="@color/outcome_quiet_ink"
+    android:textSize="12sp" />

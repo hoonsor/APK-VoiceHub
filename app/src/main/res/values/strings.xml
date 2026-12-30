@@ -39,7 +39,13 @@
     <string name="studio_preview_2_text">20 秒・09:15 更新</string>
     <string name="studio_preview_2_tag">做好了</string>
     <string name="radar_widget_label">新知雷達</string>
-    <string name="radar_widget_description">最新一批新知，以及 Podcast 做到哪。點一則打開。</string>
+    <string name="radar_widget_description">最新一批新知，按標籤只看某個來源；也看得到 Podcast 做到哪。</string>
+    <string name="radar_tab_on">%1$s，已選</string>
+    <string name="radar_preview_tab_all">全部</string>
+    <string name="radar_preview_tab_1" translatable="false">GitHub</string>
+    <string name="radar_preview_tab_2">技能</string>
+    <string name="radar_preview_tab_3" translatable="false">YouTube</string>
+    <string name="radar_preview_tab_4">社群</string>
     <string name="radar_small_label">則推薦新知</string>
     <string name="radar_preview_count">今天 24 則新知</string>
     <string name="radar_preview_1">用手機整理讀書筆記</string>
@@ -50,5 +56,5 @@
     <string name="radar_preview_2_tag" translatable="false">GitHub</string>
     <string name="radar_preview_3">三分鐘學會自動化</string>
     <string name="radar_preview_3_text">示範怎麼讓電腦替你跑重複的工作</string>
-    <string name="radar_preview_3_tag">影片</string>
+    <string name="radar_preview_3_tag" translatable="false">YouTube</string>
 </resources>

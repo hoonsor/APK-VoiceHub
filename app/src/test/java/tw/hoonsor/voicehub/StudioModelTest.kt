@@ -140,5 +140,16 @@ class StudioModelTest {
         assertTrue(StudioModel.onSent(Studios.DECK, Raw(200, """{"project":"p1"}""")).message.contains("大約一分鐘"))
     }
 
+    @Test fun `產圖工坊：預設方形、送 ratio，正式圖當成做好了`() {
+        assertEquals(Ratio.SQUARE, StudioModel.pickRatio(Studios.IMAGE, null))
+        JSONObject(StudioModel.draftBody(Studios.IMAGE, "ink-wash", "x", Ratio.PORTRAIT)).let { assertEquals("portrait", it.getString("ratio")); assertTrue(it.getBoolean("vertical")) }
+        // 16 號 2026-12-31 的真實回應（刪掉用不到的欄位）
+        val body = """[{"id":"p1","name":"草稿","at":1798729540181,"busy":false,"layers":0,"draft":true,"video":null,"job":{"kind":"draft","status":"done","note":"","at":1798729540180}},
+            {"id":"p2","name":"成品","at":1798729398997,"busy":false,"layers":1,"draft":true,"video":{"old":false,"url":"/files/p2/a.jpg"},"job":{"kind":"build","status":"done","note":"","at":1798729398997}}]"""
+        val u = StudioModel.onProjects(Studios.IMAGE, Snapshot(), listOf(Watch("p1", 1798729400000)), Raw(200, body), 1798729600000, java.time.ZoneId.of("Asia/Taipei"))
+        assertEquals(listOf("草稿", "做好了"), u.snapshot.rows.map { it.tag })
+        assertEquals("「草稿」的草稿畫好了", u.news.single().title)
+    }
+
     @Test fun `每個工坊的識別不重複`() = assertEquals(Studios.ALL.size, Studios.ALL.map { it.key }.toSet().size)
 }

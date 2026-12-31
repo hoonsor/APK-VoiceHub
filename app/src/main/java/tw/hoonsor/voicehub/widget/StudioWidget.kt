@@ -2,6 +2,7 @@ package tw.hoonsor.voicehub.widget
 
 import android.annotation.TargetApi
 import android.app.Activity
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -20,6 +21,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Browser
 import android.view.View
 import android.widget.RemoteViews
@@ -45,6 +47,7 @@ import java.time.ZoneId
  */
 object StudioWidgets {
     const val ACTION_REFRESH = "tw.hoonsor.voicehub.widget.STUDIO_REFRESH"
+    const val ACTION_CHECK = "tw.hoonsor.voicehub.widget.STUDIO_CHECK"
     const val EXTRA_KEY = "studio"
     internal const val TAG = "工坊小工具"
     private const val CHANNEL = "studio_done"
@@ -59,6 +62,8 @@ object StudioWidgets {
     private fun component(ctx: Context, s: Studio) = ComponentName(ctx, s.provider)
     private fun ids(ctx: Context, s: Studio): IntArray = AppWidgetManager.getInstance(ctx).getAppWidgetIds(component(ctx, s))
     private fun code(s: Studio, n: Int) = 100 + Studios.ALL.indexOf(s) * 10 + n
+
+    fun watching(ctx: Context, s: Studio) = watches(ctx, s).isNotEmpty()
 
     fun client(s: Studio) = SessionBridgeClient({ Graph.settings.studioUrl(s) }, onLog = { HLog.i(TAG, "${s.key} $it") })
 
@@ -104,18 +109,27 @@ object StudioWidgets {
         schedule(app, s, replace = true)
     }
 
-    /** 還有要盯的就排下一次；[replace] 為 false 時已經排了就不動 */
+    /**
+     * 還有要盯的就排下一次。主要靠精準鬧鐘：JobScheduler 的「時間到」用的是不精準鬧鐘，排 1 分鐘實測會晚到 5～9 分鐘，
+     * 手機休眠時也不會叫醒。排程留作備援（鬧鐘可能被 ColorOS 清掉），[replace] 為 false 時已經排了就不動。
+     */
     fun schedule(ctx: Context, s: Studio, replace: Boolean) {
         val app = ctx.applicationContext
         val js = app.getSystemService(JobScheduler::class.java) ?: return
         val job = JOB_BASE + Studios.ALL.indexOf(s)
         val wait = StudioModel.nextCheckMs(watches(app, s), System.currentTimeMillis()) ?: return
+        val at = SystemClock.elapsedRealtime() + wait
+        val check = PendingIntent.getBroadcast(app, code(s, 6), Intent(app, s.provider).setAction(ACTION_CHECK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        runCatching {
+            val am = app.getSystemService(AlarmManager::class.java)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, check)
+            else am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, check)
+        }.onFailure { HLog.w(TAG, "設不了鬧鐘 ${it.javaClass.simpleName}") }
         if (!replace && js.getPendingJob(job) != null) return
         runCatching {
             js.schedule(
                 JobInfo.Builder(job, ComponentName(app, StudioWatchJob::class.java))
-                    .setMinimumLatency(wait)
-                    // 不要求「有網路」：新版 Android 會把要網路的工作攢起來等，通知會晚到；沒網路時這次檢查失敗，會再排下一次
+                    .setMinimumLatency(wait + 60_000L)
                     .setPersisted(true)
                     .build(),
             )
@@ -231,6 +245,7 @@ abstract class StudioWidgetProvider(private val studio: () -> Studio) : AppWidge
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == StudioWidgets.ACTION_REFRESH) refresh(context, "手動")
+        if (intent.action == StudioWidgets.ACTION_CHECK && StudioWidgets.watching(context, studio())) refresh(context, "等做好")
     }
 
     private fun refresh(context: Context, why: String) {
@@ -245,6 +260,7 @@ abstract class StudioWidgetProvider(private val studio: () -> Studio) : AppWidge
     override fun onDisabled(context: Context) = HLog.i(StudioWidgets.TAG, "${studio().key} 桌面上已經沒有了")
 }
 
+class ImageStudioWidgetProvider : StudioWidgetProvider({ Studios.IMAGE })
 class DeckStudioWidgetProvider : StudioWidgetProvider({ Studios.DECK })
 class MotionStudioWidgetProvider : StudioWidgetProvider({ Studios.MOTION })
 

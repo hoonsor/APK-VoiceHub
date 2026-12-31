@@ -20,7 +20,8 @@
 - `GET /api/projects` → 陣列，最近改過的在前。每筆用到的欄位：
   - `id`：只能是英數、`_`、`-`，64 字內（不符合的那筆會略過）；`name`；`duration`（秒，沒有就不顯示）；`at`（毫秒，最後修改）
   - `busy`：正在做或正在改；`layers`：0 代表還沒有成品；`draft`：有沒有草稿；`video`：成品檔，沒有就 `null`，有就 `{"old": 成品是不是修改前的}`
-  - `job`：`null` 或 `{"kind":"draft"｜其他,"status":"queued｜running｜done｜failed","note":失敗原因,"at":開始毫秒}`
+  - `job`：`null` 或 `{"kind":"draft"｜其他,"status":"queued｜running｜done｜failed","note":說明,"at":開始毫秒}`
+  - `note`：製作中是進度，會接在開始時間後面顯示；失敗時是原因；草稿做完但有缺時寫「有 N 格沒畫出來…」（要用「有」加數字開頭、含「沒」），小工具與通知會照著寫。做完後的其他文字不顯示
 - `POST /api/drafts`，內容 `{"style","prompt","vertical"}` → 建好就馬上回（不要等畫完），回應要有 `"project": 作品編號`；失敗回 4xx 與 `{"error": 給人看的原因}`
 - 頁面：`/`、`/#mine`（作品清單，失敗原因看這裡）、草稿頁與成品頁（預設 `/draft.html?p=`、`/edit.html?p=`，可在設定改）
 - 只給 Tailscale 內的裝置用，手機端不帶金鑰

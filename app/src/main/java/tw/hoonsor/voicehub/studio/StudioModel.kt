@@ -13,8 +13,8 @@ import java.time.ZoneId
 object StudioModel {
     enum class State { BUSY, FAILED, DRAFT, DONE }
 
-    /** [path] 點了要開的頁面；[tracked] 正在製作或畫草稿，做好要通知（修改中的不通知） */
-    data class Row(val id: String, val title: String, val text: String, val tag: String, val path: String, val state: State, val tracked: Boolean = false)
+    /** [missing] 做好但有缺時的說明，只用在通知，不存檔；[path] 點了要開的頁面；[tracked] 正在製作或畫草稿，做好要通知（修改中的不通知） */
+    data class Row(val id: String, val title: String, val text: String, val tag: String, val path: String, val state: State, val tracked: Boolean = false, val missing: String = "")
     data class Snapshot(val rows: List<Row> = emptyList(), val total: Int = 0, val busy: Int = 0, val fetchedAtMs: Long = 0, val failure: String? = null)
 
     /** 等著做好要通知的一件 */
@@ -64,6 +64,7 @@ object StudioModel {
         val job = o.optJSONObject("job")
         val status = job?.str("status").orEmpty()
         val running = status == "queued" || status == "running"
+        val note = job?.str("note").orEmpty().trim()
         val length = o.optDouble("duration", 0.0).let { if (it > 0) "${Math.round(it)} 秒" else "" }
         if (o.optBoolean("busy")) {
             val tag = when {
@@ -73,14 +74,18 @@ object StudioModel {
                 else -> "製作中"
             }
             val at = job?.optLong("at") ?: 0
-            val text = if (running && at > 0) "${JumpWidgetModel.clock(at, nowMs, zone)} 開始，做好會通知你" else "做好後按重新整理就看得到"
+            val text = if (running && at > 0) "${JumpWidgetModel.clock(at, nowMs, zone)} 開始" + (if (note.isEmpty()) "，做好會通知你" else "・${note.take(80)}") else "做好後按重新整理就看得到"
             return Row(id, title, text, tag, "/", State.BUSY, tracked = running)
         }
         val updated = o.optLong("at").let { if (it > 0) "${JumpWidgetModel.clock(it, nowMs, zone)} 更新" else "" }
         fun line(vararg s: String) = s.filter { it.isNotEmpty() }.joinToString("・")
         return when {
-            status == "failed" -> Row(id, title, job!!.str("note").ifEmpty { "點一下看原因" }.take(120), "沒做成", "/#mine", State.FAILED)
-            o.optBoolean("draft") && o.optInt("layers") == 0 -> Row(id, title, line(length, updated), "草稿", studio.draftPage + id, State.DRAFT)
+            status == "failed" -> Row(id, title, note.ifEmpty { "點一下看原因" }.take(120), "沒做成", "/#mine", State.FAILED)
+            o.optBoolean("draft") && o.optInt("layers") == 0 -> {
+                // 做完後 note 可能還留著進度文字，只認「有 N 格沒畫出來」這種寫法
+                val missing = if (MISSING.containsMatchIn(note)) note.take(120) else ""
+                Row(id, title, missing.ifEmpty { line(length, updated) }, "草稿", studio.draftPage + id, State.DRAFT, missing = missing)
+            }
             else -> {
                 val video = o.optJSONObject("video")
                 val old = if (video?.optBoolean("old") == true) "${studio.noun}檔是修改前的" else ""
@@ -90,7 +95,7 @@ object StudioModel {
     }
 
     private fun news(studio: Studio, r: Row) = when (r.state) {
-        State.DRAFT -> News(r.id, "「${r.title}」的草稿畫好了", "點一下看草稿，滿意再按製作", r.path)
+        State.DRAFT -> News(r.id, "「${r.title}」的草稿畫好了" + if (r.missing.isEmpty()) "" else "，但有缺", r.missing.ifEmpty { "點一下看草稿，滿意再按製作" }, r.path)
         State.FAILED -> News(r.id, "「${r.title}」沒有做成", r.text, r.path)
         else -> News(r.id, "「${r.title}」做好了", "點一下看${studio.noun}", r.path)
     }
@@ -205,6 +210,7 @@ object StudioModel {
     fun decodeWatches(raw: String?): List<Watch> = runCatching { objects(JSONArray(raw ?: "")).map { Watch(it.getString("id"), it.getLong("since")) } }.getOrDefault(emptyList())
     fun encodeStyles(s: List<Style>): String = array(s) { JSONObject().put("id", it.id).put("name", it.name).put("tagline", it.tagline).put("group", it.group) }.toString()
 
+    private val MISSING = Regex("^有 ?\\d+ .*沒")
     private val ID = Regex("[A-Za-z0-9_-]{1,64}")
     private fun <T> array(list: List<T>, f: (T) -> JSONObject) = JSONArray().apply { list.forEach { put(f(it)) } }
     private fun objects(a: JSONArray): List<JSONObject> = (0 until a.length()).mapNotNull { a.optJSONObject(it) }

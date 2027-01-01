@@ -39,6 +39,14 @@
     <string name="studio_deck_preview_2">校慶活動說明</string>
     <string name="studio_deck_preview_2_text">09:15 更新</string>
     <string name="studio_deck_preview_2_tag">做好了</string>
+    <string name="studio_image_label">產圖風格工坊</string>
+    <string name="studio_image_description">最近的圖片與製作進度。按「說需求」用說的做草稿。</string>
+    <string name="studio_image_preview_1">校慶園遊會</string>
+    <string name="studio_image_preview_1_text">10:32 開始，做好會通知你</string>
+    <string name="studio_image_preview_1_tag">畫草稿中</string>
+    <string name="studio_image_preview_2">清晨的山上小學</string>
+    <string name="studio_image_preview_2_text">09:15 更新</string>
+    <string name="studio_image_preview_2_tag">做好了</string>
     <string name="studio_preview_sub">1 件製作中</string>
     <string name="studio_preview_1">圖書館週開場</string>
     <string name="studio_preview_1_text">10:32 開始，做好會通知你</string>

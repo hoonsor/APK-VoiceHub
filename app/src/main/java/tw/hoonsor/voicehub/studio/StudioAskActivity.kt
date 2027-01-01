@@ -261,6 +261,8 @@ class StudioAskActivity : ComponentActivity() {
             return
         }
         Field("找風格", query, { query = it.take(20) }, placeholder = "名稱、特色或分類")
+        Spacer(Modifier.height(8.dp))
+        OutlineButton("收起") { browsing = false } // 放上面：風格上百種時不用捲到底
         val found = StudioModel.searchStyles(styles, query)
         if (found.isEmpty()) Text("找不到「$query」", color = C.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
         found.forEach { (group, list) ->
@@ -268,8 +270,6 @@ class StudioAskActivity : ComponentActivity() {
             if (group.isNotEmpty()) Text(group, color = C.muted, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(bottom = 4.dp))
             ChipFlow(list.map { it.id to it.name }, style.orEmpty()) { style = it; browsing = false }
         }
-        Spacer(Modifier.height(10.dp))
-        OutlineButton("收起") { browsing = false }
     }
 
     companion object {

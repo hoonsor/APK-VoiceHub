@@ -3,6 +3,7 @@ package tw.hoonsor.voicehub.studio
 import android.appwidget.AppWidgetProvider
 import tw.hoonsor.voicehub.R
 import tw.hoonsor.voicehub.widget.DeckStudioWidgetProvider
+import tw.hoonsor.voicehub.widget.ImageStudioWidgetProvider
 import tw.hoonsor.voicehub.widget.MotionStudioWidgetProvider
 
 /**
@@ -52,8 +53,20 @@ object Studios {
         draftTime = "大約一分鐘",
     )
 
+    val IMAGE = Studio(
+        key = "image",
+        name = "產圖風格工坊",
+        defaultUrl = "https://desktop-5dm4edt.tail71361e.ts.net:8794",
+        noun = "圖片",
+        icon = R.drawable.ic_studio_image,
+        provider = ImageStudioWidgetProvider::class.java,
+        example = "例如：校慶園遊會，學生在攤位前開心地吃東西",
+        ratios = listOf(Ratio.SQUARE, Ratio.LANDSCAPE, Ratio.PORTRAIT),
+        draftTime = "有 4 格，大約兩分鐘",
+    )
+
     /** 順序會用來算 PendingIntent、排程的編號：只能往後加，不要插隊 */
-    val ALL = listOf(MOTION, DECK)
+    val ALL = listOf(MOTION, DECK, IMAGE)
 
     fun of(key: String?): Studio? = ALL.find { it.key == key }
 }

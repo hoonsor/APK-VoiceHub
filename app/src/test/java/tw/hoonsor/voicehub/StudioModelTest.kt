@@ -140,5 +140,38 @@ class StudioModelTest {
         assertTrue(StudioModel.onSent(Studios.DECK, Raw(200, """{"project":"p1"}""")).message.contains("大約一分鐘"))
     }
 
+    @Test fun `產圖工坊：預設方形、送 ratio，正式圖當成做好了`() {
+        assertEquals(Ratio.SQUARE, StudioModel.pickRatio(Studios.IMAGE, null))
+        JSONObject(StudioModel.draftBody(Studios.IMAGE, "ink-wash", "x", Ratio.PORTRAIT)).let { assertEquals("portrait", it.getString("ratio")); assertTrue(it.getBoolean("vertical")) }
+        // 16 號 2026-12-31 的真實回應（刪掉用不到的欄位）
+        val body = """[{"id":"p1","name":"草稿","at":1798729540181,"busy":false,"layers":0,"draft":true,"video":null,"job":{"kind":"draft","status":"done","note":"","at":1798729540180}},
+            {"id":"p2","name":"成品","at":1798729398997,"busy":false,"layers":1,"draft":true,"video":{"old":false,"url":"/files/p2/a.jpg"},"job":{"kind":"build","status":"done","note":"","at":1798729398997}}]"""
+        val u = StudioModel.onProjects(Studios.IMAGE, Snapshot(), listOf(Watch("p1", 1798729400000)), Raw(200, body), 1798729600000, java.time.ZoneId.of("Asia/Taipei"))
+        assertEquals(listOf("草稿", "做好了"), u.snapshot.rows.map { it.tag })
+        assertEquals("「草稿」的草稿畫好了", u.news.single().title)
+    }
+
+    @Test fun `製作中顯示進度說明，草稿有缺時通知說清楚`() {
+        fun one(busy: Boolean, status: String, note: String) = StudioModel.onProjects(Studios.IMAGE, Snapshot(), listOf(Watch("p1", 1798729400000)),
+            Raw(200, """[{"id":"p1","name":"園遊會","at":1798729540181,"busy":$busy,"layers":0,"draft":true,"video":null,"job":{"kind":"draft","status":"$status","note":"$note","at":1798729540180}}]"""),
+            1798729600000, java.time.ZoneId.of("Asia/Taipei"))
+        val slow = one(true, "running", "正在畫第 2 格（共 4 格），已經等 3 分鐘。產圖閘道現在回應很慢，會繼續等，可以先離開")
+        assertTrue(slow.snapshot.rows.single().text.contains("開始・正在畫第 2 格（共 4 格），已經等 3 分鐘")); assertTrue(slow.news.isEmpty())
+        assertTrue(one(true, "queued", "").snapshot.rows.single().text.endsWith("開始，做好會通知你"))
+        val lost = one(false, "done", "有 1 格沒畫出來，到草稿頁按「再畫一次」")
+        assertEquals("「園遊會」的草稿畫好了，但有缺", lost.news.single().title)
+        assertEquals("有 1 格沒畫出來，到草稿頁按「再畫一次」", lost.news.single().text)
+        for (leftover in listOf("正在畫分鏡草稿", "完成", "")) one(false, "done", leftover).let {
+            assertEquals("「園遊會」的草稿畫好了", it.news.single().title); assertTrue(it.snapshot.rows.single().text.endsWith("更新"))
+        }
+    }
+
+    @Test fun `盯得比閘道卡住的最長情況久`() {
+        val since = 1798729400000
+        val u = StudioModel.onProjects(Studios.IMAGE, Snapshot(), listOf(Watch("p1", since)),
+            Raw(200, """[{"id":"p1","name":"x","at":1,"busy":true,"layers":0,"draft":true,"video":null,"job":{"kind":"draft","status":"running","note":"","at":1}}]"""), since + 80 * 60_000L, java.time.ZoneId.of("Asia/Taipei"))
+        assertEquals(listOf(Watch("p1", since)), u.watches) // 4 格 × 每格最多 20 分鐘
+    }
+
     @Test fun `每個工坊的識別不重複`() = assertEquals(Studios.ALL.size, Studios.ALL.map { it.key }.toSet().size)
 }
